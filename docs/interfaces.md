@@ -1,0 +1,130 @@
+# インターフェース仕様書 — learningAssist
+
+## 1. WebSocket仕様
+
+### 1.1 エンドポイント
+
+- `ws://<host>/ws/audio`
+- 同時接続: 1(シングルユーザー前提。2本目の接続は拒否またはエラーイベント)
+
+### 1.2 上り(クライアント → サーバー)
+
+- **バイナリフレーム**: 音声チャンク
+  - フォーマット: PCM16(リトルエンディアン)、16kHz、モノラル
+  - チャンク長: 250ms 目安(= 8000バイト)。厳密な固定長は要求しない
+- **テキストフレーム**: 制御メッセージ(JSON)
+
+```json
+{ "type": "start", "sample_rate": 16000, "channels": 1, "format": "pcm16" }
+{ "type": "stop" }
+```
+
+### 1.3 下り(サーバー → クライアント)— JSONイベント
+
+#### transcript イベント
+
+```json
+{
+  "type": "transcript",
+  "id": "seg-42",
+  "state": "interim",
+  "en": "The president announced today that...",
+  "ja": null,
+  "start": 123.4,
+  "end": 128.9
+}
+```
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| type | "transcript" | 固定 |
+| id | string | セグメントID。`seg-<連番>`。フロントはこれをキーに差し替え表示 |
+| state | "interim" \| "final" | 状態遷移表(§3)参照 |
+| en | string | 英語テキスト |
+| ja | string \| null | 日本語訳。final時のみ非null(翻訳失敗時はfinalでもnull+errorフィールド) |
+| start / end | number | セッション開始からの秒(音声タイムスタンプ) |
+
+#### entity イベント(スライス④)
+
+```json
+{
+  "type": "entity",
+  "id": "ent-7",
+  "name": "Jerome Powell",
+  "kind": "person",
+  "summary_ja": "米連邦準備制度理事会(FRB)議長。...",
+  "sources": [{ "title": "...", "url": "https://..." }],
+  "first_mentioned_at": 130.2
+}
+```
+
+#### error イベント
+
+```json
+{ "type": "error", "code": "asr_failed", "message": "...", "recoverable": true }
+```
+
+エラーコード: `asr_failed` / `translate_failed` / `quota_warning`(DeepL残量逼迫) / `busy`(2本目接続拒否)
+
+## 2. バックエンド抽象インターフェース(Python)
+
+パイプラインは以下のIFのみに依存する。具象実装を直接importしない。
+
+```python
+from typing import Protocol
+from dataclasses import dataclass
+
+@dataclass
+class AudioSegment:
+    pcm16: bytes          # 16kHz mono PCM16
+    start: float          # セッション開始からの秒
+    end: float
+
+@dataclass
+class ASRResult:
+    text: str
+    language: str         # "en" 想定
+
+class ASREngine(Protocol):
+    async def transcribe(self, segment: AudioSegment) -> ASRResult:
+        """キュー投入型: 内部で直列処理し、順に結果を返す。
+        将来のワーカー多重化はこのIFの裏側で行う。"""
+        ...
+
+class Translator(Protocol):
+    async def translate(self, text: str, source: str = "EN", target: str = "JA") -> str: ...
+
+    @property
+    def chars_used(self) -> int:
+        """累計翻訳文字数(無料枠監視用)"""
+        ...
+```
+
+### 実装一覧
+
+| IF | 本番実装 | テスト用Fake | 将来候補 |
+|---|---|---|---|
+| ASREngine | `MlxWhisperASR`(model名を設定値化: small/base) | `FakeASR`(固定文字列や指定シナリオを返す) | `FasterWhisperASR`(CUDA)、ストリーミングASR |
+| Translator | `DeepLTranslator` | `FakeTranslator`(例: `"[JA]" + text`) | LLM翻訳 |
+
+## 3. セグメント状態遷移表
+
+| 現状態 | イベント | 次状態 | 発火するアクション |
+|---|---|---|---|
+| (なし) | VADがセグメント切り出し | `recognizing` | ASREngineキューへ投入 |
+| recognizing | ASR結果取得 | `interim` | `transcript(state=interim, ja=null)` をpush |
+| interim | 文確定判定が成立(*) | `finalizing` | Translatorへ投入 |
+| finalizing | 翻訳成功 | `final` | `transcript(state=final, ja=訳文)` をpush |
+| finalizing | 翻訳失敗 | `final` | `transcript(state=final, ja=null)` + `error(translate_failed)` をpush |
+| recognizing | ASR失敗 | (破棄) | `error(asr_failed, recoverable=true)` をpush |
+
+(*) 文確定判定の初期ルール: セグメントが文末記号(. ! ?)で終わる、または次セグメント到着、または無音2秒継続。詳細はスライス③で精緻化する。
+
+## 4. フロントエンド側の型(TypeScript)
+
+Pydanticモデルと1:1対応させる。スライス②実装時に `frontend/lib/types.ts` として生成し、本書と同期を保つ。
+
+## 5. 音声処理の規約(フロント)
+
+- AudioWorkletでFloat32 → PCM16変換とダウンサンプリング(48kHz → 16kHz)を行う
+- ダウンサンプリング等の変換ロジックは純粋関数として `frontend/lib/` に切り出し、ユニットテスト対象とする
