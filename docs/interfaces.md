@@ -66,6 +66,15 @@
 
 エラーコード: `asr_failed` / `translate_failed` / `quota_warning`(DeepL残量逼迫) / `busy`(2本目接続拒否)
 
+`recoverable` の定義: **この接続のセッションを継続できるか**。`true` なら当該イベントの影響は局所的(セグメント単位)で、クライアントは接続を維持してよい。`false` ならこの接続では継続できない(サーバーは接続を閉じる)。
+
+| code | recoverable | 説明 |
+|---|---|---|
+| asr_failed | true | 当該セグメントは破棄されるが、後続セグメントの処理は継続する |
+| translate_failed | true | 当該セグメントは `final(ja=null)` で確定し、後続の翻訳は継続する |
+| quota_warning | true | DeepL無料枠の残量警告。字幕処理は継続する |
+| busy | false | 同時接続1の制限により接続拒否。サーバーは送信後に接続を閉じる |
+
 ## 2. バックエンド抽象インターフェース(Python)
 
 パイプラインは以下のIFのみに依存する。具象実装を直接importしない。

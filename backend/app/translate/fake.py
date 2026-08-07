@@ -1,4 +1,4 @@
-"""テスト用FakeTranslator(スタブ — 手順5で実装)。"""
+"""テスト用FakeTranslator。"""
 
 
 class FakeTranslator:
@@ -8,13 +8,17 @@ class FakeTranslator:
     """
 
     def __init__(self, fail: bool = False) -> None:
-        raise NotImplementedError
+        self._fail = fail
+        self._chars_used = 0
 
     async def translate(
         self, text: str, source: str = "EN", target: str = "JA"
     ) -> str:
-        raise NotImplementedError
+        if self._fail:
+            raise RuntimeError("fake translator failure")
+        self._chars_used += len(text)
+        return "[JA]" + text
 
     @property
     def chars_used(self) -> int:
-        raise NotImplementedError
+        return self._chars_used

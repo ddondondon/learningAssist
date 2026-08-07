@@ -1,4 +1,4 @@
-"""テスト用FakeASR(スタブ — 手順5で実装)。"""
+"""テスト用FakeASR。"""
 from collections.abc import Sequence
 
 from app.asr.base import ASRResult, AudioSegment
@@ -13,7 +13,11 @@ class FakeASR:
     def __init__(
         self, script: Sequence[str | Exception] = (), default: str = "hello world."
     ) -> None:
-        raise NotImplementedError
+        self._script: list[str | Exception] = list(script)
+        self._default = default
 
     async def transcribe(self, segment: AudioSegment) -> ASRResult:
-        raise NotImplementedError
+        item: str | Exception = self._script.pop(0) if self._script else self._default
+        if isinstance(item, Exception):
+            raise item
+        return ASRResult(text=item, language="en")
