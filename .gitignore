@@ -1,6 +1,9 @@
 # macOS
 .DS_Store
 
+# 個人メモ
+memo*
+
 # 環境変数・秘密情報
 .env
 .env.local
