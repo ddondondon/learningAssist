@@ -30,11 +30,11 @@ pip install -e ".[dev,local]"
 ## テスト実行
 
 ```bash
-# ユニットテスト(CI対象)
+# ユニットテスト(CI対象。デフォルトで統合テストは除外される)
 pytest
 
-# 統合テスト込み(ローカルのみ。tests/fixtures/ にWAVが必要)
-pytest -m "integration or not integration"
+# 統合テスト(ローカルのみ。tests/fixtures/ にWAVが必要。[local] のインストールが必要)
+pytest -m integration -s --log-cli-level=INFO
 ```
 
 ## サーバー起動

@@ -27,6 +27,8 @@ local = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+# デフォルトはユニットテストのみ。統合テストは `pytest -m integration` で明示実行
+addopts = "-m 'not integration'"
 markers = [
     "integration: 実モデルを使う統合テスト(ローカルのみ、CI除外)",
 ]
