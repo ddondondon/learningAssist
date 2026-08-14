@@ -1,0 +1,129 @@
+/** イベント受信→画面状態への変換ロジック(ui-design.md §4-B / §6)。 */
+import { describe, expect, it } from "vitest";
+
+import {
+  INITIAL_SUBTITLE_STATE,
+  applyServerEvent,
+  formatTime,
+  type SubtitleState,
+} from "../lib/subtitles";
+import type { ErrorEvent, TranscriptEvent } from "../lib/types";
+
+function interim(id: string, en: string, start = 0): TranscriptEvent {
+  return { type: "transcript", id, state: "interim", en, ja: null, start, end: start + 1 };
+}
+
+function final(id: string, en: string, ja: string | null = null, start = 0): TranscriptEvent {
+  return { type: "transcript", id, state: "final", en, ja, start, end: start + 1 };
+}
+
+function error(code: ErrorEvent["code"], recoverable: boolean): ErrorEvent {
+  return { type: "error", code, message: `${code} occurred`, recoverable };
+}
+
+describe("applyServerEvent: transcript", () => {
+  it("interimは行として追加される", () => {
+    const s = applyServerEvent(INITIAL_SUBTITLE_STATE, interim("seg-1", "Hello"));
+    expect(s.lines).toHaveLength(1);
+    expect(s.lines[0]).toMatchObject({ kind: "transcript", id: "seg-1", state: "interim", en: "Hello" });
+  });
+
+  it("同一IDのfinalはinterim行を同じ位置で差し替える", () => {
+    let s = applyServerEvent(INITIAL_SUBTITLE_STATE, interim("seg-1", "Hello"));
+    s = applyServerEvent(s, interim("seg-2", "World", 2));
+    s = applyServerEvent(s, final("seg-1", "Hello.", "[JA]Hello."));
+    expect(s.lines).toHaveLength(2);
+    expect(s.lines[0]).toMatchObject({ id: "seg-1", state: "final", en: "Hello.", ja: "[JA]Hello." });
+    expect(s.lines[1]).toMatchObject({ id: "seg-2", state: "interim" });
+  });
+
+  it("未知IDのfinalは末尾に追加される", () => {
+    const s = applyServerEvent(INITIAL_SUBTITLE_STATE, final("seg-9", "Direct final.", "[JA]x"));
+    expect(s.lines).toHaveLength(1);
+    expect(s.lines[0]).toMatchObject({ id: "seg-9", state: "final" });
+  });
+
+  it("元の状態を変更しない(イミュータブル)", () => {
+    const before = applyServerEvent(INITIAL_SUBTITLE_STATE, interim("seg-1", "Hello"));
+    const linesBefore = before.lines.slice();
+    applyServerEvent(before, final("seg-1", "Hello."));
+    expect(before.lines).toEqual(linesBefore);
+  });
+});
+
+describe("applyServerEvent: error", () => {
+  it("errorはインライン行として追加される", () => {
+    const s = applyServerEvent(INITIAL_SUBTITLE_STATE, error("asr_failed", true));
+    expect(s.lines[0]).toMatchObject({ kind: "error", code: "asr_failed" });
+    expect(s.fatal).toBe(false);
+  });
+
+  it("recoverable=false はfatalフラグを立てる", () => {
+    const s = applyServerEvent(INITIAL_SUBTITLE_STATE, error("busy", false));
+    expect(s.fatal).toBe(true);
+  });
+
+  it("fatalは後続イベントで解除されない", () => {
+    let s = applyServerEvent(INITIAL_SUBTITLE_STATE, error("busy", false));
+    s = applyServerEvent(s, interim("seg-1", "Hello"));
+    expect(s.fatal).toBe(true);
+  });
+});
+
+describe("applyServerEvent: entity(スライス②では無視)", () => {
+  it("entityイベントは状態を変えない", () => {
+    const s = applyServerEvent(INITIAL_SUBTITLE_STATE, {
+      type: "entity",
+      id: "ent-1",
+      name: "X",
+      kind: "person",
+      summary_ja: "",
+      sources: [],
+      first_mentioned_at: 0,
+    });
+    expect(s).toEqual(INITIAL_SUBTITLE_STATE);
+  });
+});
+
+describe("applyServerEvent: 最大行数", () => {
+  it("maxLinesを超えたら古い行から破棄される", () => {
+    let s: SubtitleState = INITIAL_SUBTITLE_STATE;
+    for (let i = 1; i <= 5; i++) {
+      s = applyServerEvent(s, interim(`seg-${i}`, `line ${i}`), 3);
+    }
+    expect(s.lines).toHaveLength(3);
+    expect(s.lines.map((l) => (l.kind === "transcript" ? l.id : ""))).toEqual([
+      "seg-3",
+      "seg-4",
+      "seg-5",
+    ]);
+  });
+
+  it("破棄後もfinal差し替えは残存行に対して機能する", () => {
+    let s: SubtitleState = INITIAL_SUBTITLE_STATE;
+    for (let i = 1; i <= 4; i++) {
+      s = applyServerEvent(s, interim(`seg-${i}`, `line ${i}`), 3);
+    }
+    s = applyServerEvent(s, final("seg-4", "line 4 done.", "[JA]4"), 3);
+    expect(s.lines).toHaveLength(3);
+    expect(s.lines[2]).toMatchObject({ id: "seg-4", state: "final" });
+  });
+});
+
+describe("formatTime", () => {
+  it("0秒 → 00:00", () => {
+    expect(formatTime(0)).toBe("00:00");
+  });
+
+  it("65.4秒 → 01:05(小数切り捨て)", () => {
+    expect(formatTime(65.4)).toBe("01:05");
+  });
+
+  it("605秒 → 10:05", () => {
+    expect(formatTime(605)).toBe("10:05");
+  });
+
+  it("3599秒 → 59:59", () => {
+    expect(formatTime(3599)).toBe("59:59");
+  });
+});
