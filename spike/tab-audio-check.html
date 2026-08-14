@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>スパイク: タブ音声キャプチャ確認</title>
+<style>
+  body { font-family: sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+  button { font-size: 1.1rem; padding: 0.6rem 1.4rem; cursor: pointer; }
+  #meter { width: 100%; height: 24px; background: #eee; border: 1px solid #ccc; margin: 1rem 0; }
+  #meter > div { height: 100%; width: 0%; background: #4caf50; transition: width 0.1s; }
+  #log { background: #f7f7f7; border: 1px solid #ddd; padding: 0.8rem; white-space: pre-wrap; font-family: monospace; font-size: 0.85rem; min-height: 10rem; }
+  .warn { color: #b00; }
+</style>
+</head>
+<body>
+<h1>タブ音声キャプチャ確認(使い捨てスパイク)</h1>
+<p>手順:</p>
+<ol>
+  <li>別タブでYouTube動画(音声あり)を再生しておく</li>
+  <li>下のボタンを押し、共有ダイアログで <b>「Chromeタブ」→ YouTubeタブ</b> を選択。<b>「タブの音声も共有する」に必ずチェック</b></li>
+  <li>下記A〜Cを観察する</li>
+</ol>
+<ul>
+  <li><b>A.</b> ダイアログに音声共有のチェックボックスが出るか / audioトラックが取得できるか(ログに出ます)</li>
+  <li><b>B.</b> 共有中、<b>YouTubeタブ側の音が聞こえ続けるか</b>(ミュートされるか)</li>
+  <li><b>C.</b> ミュートされる場合、ダイアログ等に回避オプションがあるか</li>
+</ul>
+<button id="start">キャプチャ開始</button>
+<button id="stop" disabled>停止</button>
+<div id="meter"><div></div></div>
+<div id="log"></div>
+<script>
+const logEl = document.getElementById("log");
+const meterBar = document.querySelector("#meter > div");
+const startBtn = document.getElementById("start");
+const stopBtn = document.getElementById("stop");
+let stream = null, ctx = null, rafId = null;
+
+function log(msg, warn = false) {
+  const line = document.createElement("div");
+  if (warn) line.className = "warn";
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  logEl.appendChild(line);
+}
+
+startBtn.onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  } catch (e) {
+    log(`getDisplayMedia失敗: ${e.name}: ${e.message}`, true);
+    return;
+  }
+  const audioTracks = stream.getAudioTracks();
+  const videoTracks = stream.getVideoTracks();
+  log(`videoトラック: ${videoTracks.length}本(即時停止します)`);
+  log(`audioトラック: ${audioTracks.length}本 ${audioTracks.length === 0 ? "← 音声共有チェックが入っていない可能性" : ""}`, audioTracks.length === 0);
+  videoTracks.forEach(t => { t.stop(); stream.removeTrack(t); });  // video即破棄(本実装と同方針)
+
+  if (audioTracks.length > 0) {
+    const track = audioTracks[0];
+    log(`audio settings: ${JSON.stringify(track.getSettings())}`);
+    track.onended = () => { log("audioトラックended(ブラウザ側の共有停止を検知)"); cleanup(); };
+    ctx = new AudioContext();
+    log(`AudioContext.sampleRate: ${ctx.sampleRate}Hz`);
+    const src = ctx.createMediaStreamSource(new MediaStream([track]));
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    src.connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    const tick = () => {
+      analyser.getFloatTimeDomainData(buf);
+      let peak = 0;
+      for (const v of buf) peak = Math.max(peak, Math.abs(v));
+      meterBar.style.width = `${Math.min(100, peak * 300)}%`;
+      rafId = requestAnimationFrame(tick);
+    };
+    tick();
+    log("音声レベルメーター動作中。緑バーが動けば音声データ取得OK");
+  }
+  startBtn.disabled = true;
+  stopBtn.disabled = false;
+};
+
+function cleanup() {
+  if (rafId) cancelAnimationFrame(rafId);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (ctx) ctx.close();
+  stream = ctx = rafId = null;
+  meterBar.style.width = "0%";
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  log("停止しました");
+}
+stopBtn.onclick = cleanup;
+</script>
+</body>
+</html>
