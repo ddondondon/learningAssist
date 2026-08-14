@@ -1,5 +1,5 @@
 /**
- * イベント受信→画面状態への変換ロジック(スタブ — 手順5で実装)。
+ * イベント受信→画面状態への変換ロジック。
  *
  * ui-design.md §4-B / §6 の表示規則:
  * - interim行はfinal受信時に同一セグメントIDで差し替え
@@ -45,14 +45,51 @@ export function applyServerEvent(
   event: ServerEvent,
   maxLines: number = MAX_LINES_DEFAULT,
 ): SubtitleState {
-  void state;
-  void event;
-  void maxLines;
-  throw new Error("not implemented");
+  switch (event.type) {
+    case "transcript": {
+      const line: TranscriptLine = {
+        kind: "transcript",
+        id: event.id,
+        state: event.state,
+        en: event.en,
+        ja: event.ja,
+        start: event.start,
+      };
+      const index = state.lines.findIndex(
+        (l) => l.kind === "transcript" && l.id === event.id,
+      );
+      let lines: SubtitleLine[];
+      if (index >= 0) {
+        lines = state.lines.slice();
+        lines[index] = line; // 同一セグメントIDは同じ位置で差し替え
+      } else {
+        lines = [...state.lines, line];
+      }
+      return { lines: capLines(lines, maxLines), fatal: state.fatal };
+    }
+    case "error": {
+      const lines: SubtitleLine[] = [
+        ...state.lines,
+        { kind: "error", code: event.code, message: event.message },
+      ];
+      return {
+        lines: capLines(lines, maxLines),
+        fatal: state.fatal || !event.recoverable,
+      };
+    }
+    case "entity":
+      return state; // スライス④で実装
+  }
+}
+
+function capLines(lines: SubtitleLine[], maxLines: number): SubtitleLine[] {
+  return lines.length > maxLines ? lines.slice(lines.length - maxLines) : lines;
 }
 
 /** 秒を mm:ss 形式にする(例: 65.4 → "01:05")。 */
 export function formatTime(seconds: number): string {
-  void seconds;
-  throw new Error("not implemented");
+  const total = Math.floor(seconds);
+  const mm = Math.floor(total / 60);
+  const ss = total % 60;
+  return `${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
 }

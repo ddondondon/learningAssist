@@ -1,0 +1,19 @@
+.panel {
+  border-top: 1px solid #e0e0e0;
+  padding: 10px 16px 14px;
+  background: #fafafa;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.placeholder {
+  border: 1px dashed #bdbdbd;
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+  color: #757575;
+}
