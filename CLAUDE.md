@@ -63,5 +63,6 @@ learningAssist/
 ## コーディング規約(要点)
 
 - Python: 型ヒント必須。Pydanticでメッセージスキーマを定義し、フロントのTypeScript型と対応させる
+- **WebSocketメッセージスキーマ変更時は `backend/app/ws/messages.py` と `frontend/lib/types.ts` の両方を必ず同時更新する**(片側のみの変更を禁止)
 - 秘密情報(DeepL APIキー等)は `.env` で管理し、コミットしない(`.env.example` を用意)
 - コミット前に対象スライスのユニットテストが全て通ること
