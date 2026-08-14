@@ -14,6 +14,31 @@
 - 補足: `echoCancellation` / `noiseSuppression` / `autoGainControl` がデフォルトONだった。
   タブ音声のキャプチャには不要な処理のため、本実装では制約指定でOFFにする
 
+## 技術スタックと選定理由
+
+| 項目 | バージョン | 選定理由 |
+|---|---|---|
+| Node.js | v25.8.2(開発機) | 開発機導入済みのもの。Next.js 16の要求(>=20)を満たす |
+| Next.js | 16.3.1 | CLAUDE.md指定(Next.js + TypeScript)。導入時の最新安定版。App Router使用 |
+| React | 19.2.8 | Next.js 16の同梱想定バージョン |
+| TypeScript | 6.0.3 | 導入時の最新安定版。strict有効 |
+| Vitest | 4.1.10 | 純粋関数のユニットテスト用。設定が軽くESM前提で扱いやすい |
+| ESLint | 9.39.5 + eslint-config-next | Next.js 16では `next lint` が廃止のため、flat config + `eslint` CLI直接実行 |
+
+- CSSは**素のCSS Modules**を採用(追加依存ゼロ。1画面構成のためユーティリティフレームワークは過剰と判断)
+- パッケージ管理はnpm(Node同梱。バックエンド同様、追加ツールを増やさない方針)
+
 ## セットアップ・実行
 
-(手順3以降で追記)
+```bash
+cd frontend
+npm install
+
+npm run dev    # 開発サーバー(http://localhost:3000)
+npm test       # ユニットテスト(Vitest)
+npm run lint   # ESLint
+npm run build  # 本番ビルド
+```
+
+バックエンド(`ws://127.0.0.1:8000/ws/audio`)を別途起動しておくこと。
+接続先を変える場合は `.env.example` を `.env.local` にコピーして `NEXT_PUBLIC_WS_URL` を設定する。
