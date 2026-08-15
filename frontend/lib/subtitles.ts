@@ -71,7 +71,7 @@ export function startNewSession(
     lines,
     fatal: false,
     session: state.session + 1,
-    timeOffset: state.timeOffset, // RED: オフセット適用は未実装
+    timeOffset: timeOffsetSeconds,
   };
 }
 
@@ -93,7 +93,7 @@ export function applyServerEvent(
         state: event.state,
         en: event.en,
         ja: event.ja,
-        start: event.start,
+        start: event.start + state.timeOffset, // 累計キャプチャ時間へ換算(ui-design.md B-4)
       };
       const index = state.lines.findIndex(
         (l) =>

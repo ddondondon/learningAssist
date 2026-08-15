@@ -140,8 +140,9 @@ export function useCaptureSession() {
       return;
     }
     setNotice(null);
-    // セッション開始: 区切り行挿入・fatal解除・セッション番号更新(ui-design.md §6)
-    setSubtitles(startNewSession);
+    // セッション開始: 区切り行挿入・fatal解除・セッション番号更新・
+    // タイムスタンプ累計換算用オフセット設定(ui-design.md §6)
+    setSubtitles((s) => startNewSession(s, accumulatedSecondsRef.current));
     updateStatus("connecting");
 
     // 1. タブ共有(video必須。取得後に即破棄)
