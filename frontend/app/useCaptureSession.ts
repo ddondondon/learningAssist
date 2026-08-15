@@ -11,10 +11,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { downsampleTo16k, float32ToPcm16 } from "@/lib/audio";
+import { totalElapsedSeconds } from "@/lib/elapsed";
 import { parseServerEvent } from "@/lib/events";
 import {
   INITIAL_SUBTITLE_STATE,
   applyServerEvent,
+  startNewSession,
   type SubtitleState,
 } from "@/lib/subtitles";
 import type { StartMessage, StopMessage } from "@/lib/types";
@@ -64,10 +66,23 @@ export function useCaptureSession() {
 
   const res = useRef<SessionResources>(emptyResources());
   const statusRef = useRef<CaptureStatus>("idle");
+  // 累計経過時間(停止をまたいで累積。ui-design.md §4 A-3)
+  const accumulatedSecondsRef = useRef(0);
+  const sessionStartedAtRef = useRef<number | null>(null);
 
   const updateStatus = useCallback((next: CaptureStatus) => {
     statusRef.current = next;
     setStatus(next);
+  }, []);
+
+  /** 現在セッションの経過分を累計へ繰り入れる(停止・切断時に呼ぶ)。 */
+  const settleElapsed = useCallback(() => {
+    accumulatedSecondsRef.current = totalElapsedSeconds(
+      accumulatedSecondsRef.current,
+      sessionStartedAtRef.current,
+      Date.now(),
+    );
+    sessionStartedAtRef.current = null;
   }, []);
 
   /** メディア・WS・タイマーを全て解放する(状態は変更しない)。 */
@@ -92,15 +107,17 @@ export function useCaptureSession() {
     if (r.ws?.readyState === WebSocket.OPEN) {
       r.ws.send(JSON.stringify(STOP_MESSAGE));
     }
+    settleElapsed();
     releaseResources();
     updateStatus("idle");
-  }, [releaseResources, updateStatus]);
+  }, [releaseResources, settleElapsed, updateStatus]);
 
   /** recoverable=false エラーなどの致命的停止。 */
   const fatalStop = useCallback(() => {
+    settleElapsed();
     releaseResources();
     updateStatus("error");
-  }, [releaseResources, updateStatus]);
+  }, [releaseResources, settleElapsed, updateStatus]);
 
   const flushAudio = useCallback(() => {
     const r = res.current;
@@ -123,7 +140,8 @@ export function useCaptureSession() {
       return;
     }
     setNotice(null);
-    setSubtitles((s) => ({ ...s, fatal: false })); // errorからの再試行でfatalを解除
+    // セッション開始: 区切り行挿入・fatal解除・セッション番号更新(ui-design.md §6)
+    setSubtitles(startNewSession);
     updateStatus("connecting");
 
     // 1. タブ共有(video必須。取得後に即破棄)
@@ -181,6 +199,7 @@ export function useCaptureSession() {
     ws.onclose = () => {
       // 予期しない切断(正常停止はreleaseResourcesでoncloseを外している)
       if (statusRef.current === "error") return;
+      settleElapsed();
       releaseResources();
       setNotice("サーバーとの接続が切断されました。");
       updateStatus("idle");
@@ -212,14 +231,20 @@ export function useCaptureSession() {
       }
 
       r.sendTimer = setInterval(flushAudio, SEND_INTERVAL_MS);
-      setElapsedSeconds(0);
-      const startedAt = Date.now();
+      sessionStartedAtRef.current = Date.now();
+      setElapsedSeconds(accumulatedSecondsRef.current);
       r.elapsedTimer = setInterval(() => {
-        setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+        setElapsedSeconds(
+          totalElapsedSeconds(
+            accumulatedSecondsRef.current,
+            sessionStartedAtRef.current,
+            Date.now(),
+          ),
+        );
       }, 1000);
       updateStatus("capturing");
     };
-  }, [flushAudio, fatalStop, releaseResources, stop, updateStatus]);
+  }, [flushAudio, fatalStop, releaseResources, settleElapsed, stop, updateStatus]);
 
   // アンマウント時のリソース解放
   useEffect(() => {

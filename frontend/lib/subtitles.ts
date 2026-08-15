@@ -50,13 +50,14 @@ export const INITIAL_SUBTITLE_STATE: SubtitleState = {
 };
 
 /**
- * キャプチャ(再)開始時の状態遷移(スタブ — 実装はGREENフェーズで)。
+ * キャプチャ(再)開始時の状態遷移。
  * - セッション番号を進め、fatalを解除する
  * - 既存の字幕が残っている場合は「一時停止」区切り行を挿入する
  */
 export function startNewSession(state: SubtitleState): SubtitleState {
-  void state;
-  throw new Error("not implemented");
+  const lines: SubtitleLine[] =
+    state.lines.length > 0 ? [...state.lines, { kind: "divider" }] : state.lines;
+  return { lines, fatal: false, session: state.session + 1 };
 }
 
 /**
@@ -80,7 +81,10 @@ export function applyServerEvent(
         start: event.start,
       };
       const index = state.lines.findIndex(
-        (l) => l.kind === "transcript" && l.id === event.id,
+        (l) =>
+          l.kind === "transcript" &&
+          l.id === event.id &&
+          l.session === state.session, // 差し替えは同一セッション内のみ(ui-design.md §6)
       );
       let lines: SubtitleLine[];
       if (index >= 0) {

@@ -1,5 +1,5 @@
 /**
- * 累計経過時間の計算(スタブ — 実装はGREENフェーズで)。
+ * 累計経過時間の計算。
  *
  * ヘッダーの経過時間は停止をまたいだ累計(ui-design.md §4 A-3)。
  * 「過去セッションの累計秒 + 現在セッションの経過秒」を返す純粋関数。
@@ -15,8 +15,8 @@ export function totalElapsedSeconds(
   sessionStartedAtMs: number | null,
   nowMs: number,
 ): number {
-  void accumulatedSeconds;
-  void sessionStartedAtMs;
-  void nowMs;
-  throw new Error("not implemented");
+  if (sessionStartedAtMs === null) {
+    return accumulatedSeconds;
+  }
+  return accumulatedSeconds + Math.floor((nowMs - sessionStartedAtMs) / 1000);
 }

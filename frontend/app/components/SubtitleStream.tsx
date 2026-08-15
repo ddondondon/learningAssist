@@ -47,7 +47,7 @@ export default function SubtitleStream({ lines }: Props) {
       <div className={styles.stream} ref={scrollRef} onScroll={handleScroll}>
         {lines.map((line, i) =>
           line.kind === "transcript" ? (
-            <div key={line.id} className={styles.line}>
+            <div key={`${line.session}:${line.id}`} className={styles.line}>
               <span className={styles.timestamp}>{formatTime(line.start)}</span>
               <div className={styles.texts}>
                 <p
@@ -61,6 +61,10 @@ export default function SubtitleStream({ lines }: Props) {
                   <p className={styles.finalJa}>{line.ja}</p>
                 )}
               </div>
+            </div>
+          ) : line.kind === "divider" ? (
+            <div key={`div-${i}`} className={styles.divider}>
+              <span>一時停止</span>
             </div>
           ) : (
             <div key={`err-${i}`} className={styles.errorBand}>
