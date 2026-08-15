@@ -5,6 +5,7 @@ import {
   INITIAL_SUBTITLE_STATE,
   applyServerEvent,
   formatTime,
+  startNewSession,
   type SubtitleState,
 } from "../lib/subtitles";
 import type { ErrorEvent, TranscriptEvent } from "../lib/types";
@@ -107,6 +108,52 @@ describe("applyServerEvent: 最大行数", () => {
     s = applyServerEvent(s, final("seg-4", "line 4 done.", "[JA]4"), 3);
     expect(s.lines).toHaveLength(3);
     expect(s.lines[2]).toMatchObject({ id: "seg-4", state: "final" });
+  });
+});
+
+describe("startNewSession(停止→再開。ui-design.md §6)", () => {
+  it("字幕が無い場合は区切り行を挿入しない(初回開始)", () => {
+    const s = startNewSession(INITIAL_SUBTITLE_STATE);
+    expect(s.lines).toHaveLength(0);
+  });
+
+  it("セッション番号が進む", () => {
+    const s = startNewSession(INITIAL_SUBTITLE_STATE);
+    expect(s.session).toBe(INITIAL_SUBTITLE_STATE.session + 1);
+  });
+
+  it("字幕が残っている場合は末尾に「一時停止」区切り行を挿入する", () => {
+    let s = applyServerEvent(INITIAL_SUBTITLE_STATE, interim("seg-1", "Hello"));
+    s = startNewSession(s);
+    expect(s.lines).toHaveLength(2);
+    expect(s.lines[1]).toMatchObject({ kind: "divider" });
+  });
+
+  it("fatalを解除する(errorからの再試行)", () => {
+    const s = applyServerEvent(INITIAL_SUBTITLE_STATE, error("busy", false));
+    expect(s.fatal).toBe(true);
+    expect(startNewSession(s).fatal).toBe(false);
+  });
+
+  it("再開後の同名セグメントIDは前セッションの行を差し替えず追加される", () => {
+    let s = applyServerEvent(INITIAL_SUBTITLE_STATE, interim("seg-1", "before"));
+    s = startNewSession(s);
+    s = applyServerEvent(s, interim("seg-1", "after"));
+    // [before, divider, after] — 前セッションのseg-1は上書きされない
+    expect(s.lines).toHaveLength(3);
+    expect(s.lines[0]).toMatchObject({ kind: "transcript", en: "before" });
+    expect(s.lines[1]).toMatchObject({ kind: "divider" });
+    expect(s.lines[2]).toMatchObject({ kind: "transcript", en: "after" });
+  });
+
+  it("再開後のfinalは再開後のinterimのみを差し替える", () => {
+    let s = applyServerEvent(INITIAL_SUBTITLE_STATE, interim("seg-1", "before"));
+    s = startNewSession(s);
+    s = applyServerEvent(s, interim("seg-1", "after"));
+    s = applyServerEvent(s, final("seg-1", "after.", "[JA]after."));
+    expect(s.lines).toHaveLength(3);
+    expect(s.lines[0]).toMatchObject({ en: "before", state: "interim" });
+    expect(s.lines[2]).toMatchObject({ en: "after.", state: "final", ja: "[JA]after." });
   });
 });
 

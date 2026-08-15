@@ -11,10 +11,12 @@ import type { ErrorCode, ServerEvent, TranscriptState } from "./types";
 export interface TranscriptLine {
   kind: "transcript";
   id: string;
+  /** 属するセッション番号。セッションをまたぐID衝突時の誤差し替え防止用 */
+  session: number;
   state: TranscriptState;
   en: string;
   ja: string | null;
-  /** セグメントstart秒(タイムスタンプ表示用) */
+  /** セグメントstart秒(タイムスタンプ表示用。セッション内の0秒起点) */
   start: number;
 }
 
@@ -24,17 +26,38 @@ export interface ErrorLine {
   message: string;
 }
 
-export type SubtitleLine = TranscriptLine | ErrorLine;
+/** 停止→再開の区切り行(「一時停止」表示。ui-design.md §6) */
+export interface DividerLine {
+  kind: "divider";
+}
+
+export type SubtitleLine = TranscriptLine | ErrorLine | DividerLine;
 
 export interface SubtitleState {
   lines: SubtitleLine[];
   /** recoverable=false のerrorを受信したらtrue(画面状態をerrorへ遷移させる) */
   fatal: boolean;
+  /** 現在のセッション番号(開始〜停止で1セッション。開始のたびに増える) */
+  session: number;
 }
 
 export const MAX_LINES_DEFAULT = 200;
 
-export const INITIAL_SUBTITLE_STATE: SubtitleState = { lines: [], fatal: false };
+export const INITIAL_SUBTITLE_STATE: SubtitleState = {
+  lines: [],
+  fatal: false,
+  session: 1,
+};
+
+/**
+ * キャプチャ(再)開始時の状態遷移(スタブ — 実装はGREENフェーズで)。
+ * - セッション番号を進め、fatalを解除する
+ * - 既存の字幕が残っている場合は「一時停止」区切り行を挿入する
+ */
+export function startNewSession(state: SubtitleState): SubtitleState {
+  void state;
+  throw new Error("not implemented");
+}
 
 /**
  * サーバーイベントを適用した新しい状態を返す(元の状態は変更しない)。
@@ -50,6 +73,7 @@ export function applyServerEvent(
       const line: TranscriptLine = {
         kind: "transcript",
         id: event.id,
+        session: state.session,
         state: event.state,
         en: event.en,
         ja: event.ja,
@@ -65,7 +89,7 @@ export function applyServerEvent(
       } else {
         lines = [...state.lines, line];
       }
-      return { lines: capLines(lines, maxLines), fatal: state.fatal };
+      return { ...state, lines: capLines(lines, maxLines) };
     }
     case "error": {
       const lines: SubtitleLine[] = [
@@ -73,6 +97,7 @@ export function applyServerEvent(
         { kind: "error", code: event.code, message: event.message },
       ];
       return {
+        ...state,
         lines: capLines(lines, maxLines),
         fatal: state.fatal || !event.recoverable,
       };
