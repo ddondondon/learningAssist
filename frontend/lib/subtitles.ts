@@ -39,6 +39,11 @@ export interface SubtitleState {
   fatal: boolean;
   /** 現在のセッション番号(開始〜停止で1セッション。開始のたびに増える) */
   session: number;
+  /**
+   * 現セッションのタイムスタンプ換算オフセット秒(前セッションまでの累計)。
+   * バックエンドのstart/endはセッション内0秒起点のため、表示時に加算する(ui-design.md §6)
+   */
+  timeOffset: number;
 }
 
 export const MAX_LINES_DEFAULT = 200;
@@ -47,17 +52,27 @@ export const INITIAL_SUBTITLE_STATE: SubtitleState = {
   lines: [],
   fatal: false,
   session: 1,
+  timeOffset: 0,
 };
 
 /**
  * キャプチャ(再)開始時の状態遷移。
  * - セッション番号を進め、fatalを解除する
  * - 既存の字幕が残っている場合は「一時停止」区切り行を挿入する
+ * - timeOffsetSeconds(前セッションまでの累計秒)をタイムスタンプ換算用に設定する
  */
-export function startNewSession(state: SubtitleState): SubtitleState {
+export function startNewSession(
+  state: SubtitleState,
+  timeOffsetSeconds: number = 0,
+): SubtitleState {
   const lines: SubtitleLine[] =
     state.lines.length > 0 ? [...state.lines, { kind: "divider" }] : state.lines;
-  return { lines, fatal: false, session: state.session + 1 };
+  return {
+    lines,
+    fatal: false,
+    session: state.session + 1,
+    timeOffset: state.timeOffset, // RED: オフセット適用は未実装
+  };
 }
 
 /**

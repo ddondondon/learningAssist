@@ -157,6 +157,41 @@ describe("startNewSession(停止→再開。ui-design.md §6)", () => {
   });
 });
 
+describe("タイムスタンプの累計換算(ui-design.md §4 B-4 / §6)", () => {
+  it("初期状態のtimeOffsetは0", () => {
+    expect(INITIAL_SUBTITLE_STATE.timeOffset).toBe(0);
+  });
+
+  it("startNewSessionで累計秒がオフセットとして設定される", () => {
+    const s = startNewSession(INITIAL_SUBTITLE_STATE, 32);
+    expect(s.timeOffset).toBe(32);
+  });
+
+  it("引数省略時(初回開始)はオフセット0", () => {
+    const s = startNewSession(INITIAL_SUBTITLE_STATE);
+    expect(s.timeOffset).toBe(0);
+  });
+
+  it("transcript行のstartにオフセットが加算される", () => {
+    let s = startNewSession(INITIAL_SUBTITLE_STATE, 32);
+    s = applyServerEvent(s, interim("seg-1", "after", 5));
+    expect(s.lines[0]).toMatchObject({ kind: "transcript", start: 37 });
+  });
+
+  it("final差し替え後もオフセットが適用される", () => {
+    let s = startNewSession(INITIAL_SUBTITLE_STATE, 32);
+    s = applyServerEvent(s, interim("seg-1", "x", 5));
+    s = applyServerEvent(s, final("seg-1", "x.", "[JA]x.", 5));
+    expect(s.lines[0]).toMatchObject({ start: 37, state: "final" });
+  });
+
+  it("オフセット0のセッションではタイムスタンプはそのまま", () => {
+    let s = startNewSession(INITIAL_SUBTITLE_STATE);
+    s = applyServerEvent(s, interim("seg-1", "x", 5));
+    expect(s.lines[0]).toMatchObject({ start: 5 });
+  });
+});
+
 describe("formatTime", () => {
   it("0秒 → 00:00", () => {
     expect(formatTime(0)).toBe("00:00");
