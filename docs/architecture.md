@@ -7,7 +7,7 @@
 │  タブ1: YouTubeライブ      タブ2: 本アプリ(Next.js)   │
 │                            ├ getDisplayMediaで        │
 │                            │  タブ1の音声をキャプチャ  │
-│                            ├ AudioWorklet:            │
+│                            ├ AudioWorklet+lib変換:     │
 │                            │  Float32 → 16kHz PCM16   │
 │                            └ 字幕/カード表示           │
 └───────────────┬──────────────────────────┘

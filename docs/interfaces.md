@@ -135,5 +135,6 @@ Pydanticモデルと1:1対応させる。スライス②実装時に `frontend/l
 
 ## 5. 音声処理の規約(フロント)
 
-- AudioWorkletでFloat32 → PCM16変換とダウンサンプリング(48kHz → 16kHz)を行う
-- ダウンサンプリング等の変換ロジックは純粋関数として `frontend/lib/` に切り出し、ユニットテスト対象とする
+- AudioWorklet(`public/worklet/pcm-processor.js`。静的配信・ビルド対象外の素のJS)は、Float32音声フレームの取得とモノラル集約・バッファリングのみを担う
+- ダウンサンプリング(実サンプルレート → 16kHz。48kHz固定と決め打ちしない)とFloat32 → PCM16変換(クリッピング含む)は、`frontend/lib/` の純粋関数として実装し、主スレッドで実行する
+  - 理由: 変換ロジックをユニットテスト対象とするため(test-plan.md §2)、およびWorkletモジュールから `lib/` のTSモジュールをimportできない配信上の制約のため
