@@ -44,6 +44,8 @@
 | ja | string \| null | 日本語訳。final時のみ非null(翻訳失敗時はfinalでもnull+errorフィールド) |
 | start / end | number | セッション開始からの秒(音声タイムスタンプ) |
 
+**イベント順序について(スライス③)**: 翻訳は非同期実行のため、**finalイベントの発火順序は保証しない**。翻訳待ちの間に後続セグメントのinterim/finalが先行することがある。フロントはセグメントID単位の差し替え表示のため影響を受けない。
+
 #### entity イベント(スライス④)
 
 ```json
@@ -74,6 +76,8 @@
 | translate_failed | true | 当該セグメントは `final(ja=null)` で確定し、後続の翻訳は継続する |
 | quota_warning | true | DeepL無料枠の残量警告。字幕処理は継続する |
 | busy | false | 同時接続1の制限により接続拒否。サーバーは送信後に接続を閉じる |
+
+**`quota_warning` の発火条件(スライス③)**: DeepL usage APIから取得した公式の月間使用量が、無料枠(50万文字)×閾値(デフォルト0.8。`QUOTA_WARNING_RATIO` で設定)を超えている場合に発火する。通知は**1セッション(start〜stop)につき1回**のみ。
 
 ## 2. バックエンド抽象インターフェース(Python)
 
@@ -133,7 +137,18 @@ class Translator(Protocol):
 
 Pydanticモデルと1:1対応させる。スライス②実装時に `frontend/lib/types.ts` として生成し、本書と同期を保つ。
 
-## 5. 音声処理の規約(フロント)
+## 5. 設定値(バックエンド環境変数)
+
+`.env` で管理し、`.env.example` に雛形を置く(秘密情報はコミットしない)。
+
+| 変数 | デフォルト | 説明 |
+|---|---|---|
+| ASR_MODEL | `small` | mlx-whisperのモデル名(small / base) |
+| TRANSLATOR | (下記) | 翻訳実装の選択: `deepl` \| `fake`。未指定時は `DEEPL_API_KEY` があれば `deepl`、なければ `fake`(この場合は起動時に警告ログを出す) |
+| DEEPL_API_KEY | なし | DeepL API Freeの認証キー(スライス③以降) |
+| QUOTA_WARNING_RATIO | `0.8` | `quota_warning` を発火する使用率閾値(無料枠50万文字に対する割合) |
+
+## 6. 音声処理の規約(フロント)
 
 - AudioWorklet(`public/worklet/pcm-processor.js`。静的配信・ビルド対象外の素のJS)は、Float32音声フレームの取得とモノラル集約・バッファリングのみを担う
 - ダウンサンプリング(実サンプルレート → 16kHz。48kHz固定と決め打ちしない)とFloat32 → PCM16変換(クリッピング含む)は、`frontend/lib/` の純粋関数として実装し、主スレッドで実行する
