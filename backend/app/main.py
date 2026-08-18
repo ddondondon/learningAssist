@@ -24,6 +24,12 @@ from app.ws.messages import ErrorEvent, ServerEvent, StartMessage, parse_control
 
 logger = logging.getLogger(__name__)
 
+# uvicorn実行時にアプリのINFOログ(ウォームアップ・usage・処理速度)を表示する。
+# 既にハンドラが設定済みの環境(pytest等)では何もしない
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+)
+
 DEFAULT_QUOTA_WARNING_RATIO = 0.8
 
 
