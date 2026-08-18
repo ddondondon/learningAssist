@@ -14,6 +14,15 @@ class SentenceFinalizer:
         self._silence_timeout_s = silence_timeout_s
         self._pending: str | None = None  # 確定待ちのセグメントID(高々1つ)
 
+    @property
+    def silence_timeout_s(self) -> float:
+        return self._silence_timeout_s
+
+    @property
+    def pending_id(self) -> str | None:
+        """確定待ちのセグメントID(なければNone)。タイマー駆動確定用。"""
+        return self._pending
+
     def add(self, seg_id: str, text: str) -> list[str]:
         """ASR結果を登録し、確定させるべきセグメントIDのリストを返す。"""
         finalized: list[str] = []

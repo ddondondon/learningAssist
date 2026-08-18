@@ -1,7 +1,8 @@
-"""翻訳実装の選択ロジック(スタブ — 手順4で実装)。
+"""翻訳実装の選択ロジック。
 
 interfaces.md §5: `TRANSLATOR=deepl|fake`。未指定時は `DEEPL_API_KEY` があれば
 deepl、なければ fake(この場合は起動時に警告ログを出す)。
+設定の検証はサーバー起動時に行い(フェイルファスト)、実体化は遅延させる。
 """
 from typing import Literal
 
@@ -17,4 +18,16 @@ def resolve_translator(
     - setting が不正値 → ValueError
     - 警告は「暗黙のfakeフォールバック」(未指定+キーなし)の場合のみ True
     """
-    raise NotImplementedError
+    if setting is None:
+        if api_key:
+            return ("deepl", False)
+        return ("fake", True)
+    if setting == "deepl":
+        if not api_key:
+            raise ValueError(
+                "TRANSLATOR=deepl が指定されていますが DEEPL_API_KEY が未設定です"
+            )
+        return ("deepl", False)
+    if setting == "fake":
+        return ("fake", False)
+    raise ValueError(f"TRANSLATOR の値が不正です: {setting!r}(deepl | fake)")

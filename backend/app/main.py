@@ -1,21 +1,30 @@
 """FastAPIエントリポイント。
 
-DI方式(承認済み 2026-08-07): create_app のキーワード引数に抽象IF実装を注入する。
-省略時は接続の start メッセージ受信時に本番実装(mlx-whisper / Silero VAD)を
-遅延importで解決する。モジュールimport時には評価されない(CI互換性)。
+DI方式(承認済み): create_app のキーワード引数に抽象IF実装を注入する。
+設定の検証は起動時(create_app)に行い(フェイルファスト)、本番実装の実体化は
+従来どおり遅延importで行う。モジュールimport時にmlx_whisper等は評価されない。
 """
+import asyncio
+import contextlib
 import logging
 import os
+from collections.abc import AsyncIterator
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from app.asr.base import ASREngine
+from app.asr.warmup import warmup_asr
 from app.pipeline.pipeline import TranscriptionPipeline
+from app.pipeline.scheduler import AsyncioScheduler
 from app.pipeline.segmenter import SegmenterConfig, SpeechDetector, VADSegmenter
 from app.translate.base import Translator
+from app.translate.deepl import is_quota_exceeded
+from app.translate.select import TranslatorChoice, resolve_translator
 from app.ws.messages import ErrorEvent, ServerEvent, StartMessage, parse_control_message
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_QUOTA_WARNING_RATIO = 0.8
 
 
 def _default_asr() -> ASREngine:
@@ -30,11 +39,33 @@ def _default_detector() -> SpeechDetector:
     return SileroSpeechDetector()
 
 
-def _default_translator() -> Translator:
-    # スライス①はFake翻訳。DeepLTranslatorはスライス③で実装・切替する
+def _build_translator(choice: TranslatorChoice) -> Translator:
+    if choice == "deepl":
+        from app.translate.deepl import DeepLTranslator
+
+        return DeepLTranslator(api_key=os.environ["DEEPL_API_KEY"])
     from app.translate.fake import FakeTranslator
 
     return FakeTranslator()
+
+
+async def _log_official_usage(translator: Translator, when: str) -> None:
+    """usage APIを持つ翻訳係なら公式使用量をログに出す。"""
+    get_usage = getattr(translator, "get_usage", None)
+    if get_usage is None:
+        return
+    try:
+        usage = await get_usage()
+    except Exception as exc:
+        logger.warning("DeepL usage fetch failed (%s): %s", when, exc)
+        return
+    logger.info(
+        "DeepL usage (%s): %d / %d chars (%.1f%%)",
+        when,
+        usage.character_count,
+        usage.character_limit,
+        usage.character_count / usage.character_limit * 100,
+    )
 
 
 def create_app(
@@ -46,7 +77,41 @@ def create_app(
     quota_warning_ratio: float | None = None,  # 未指定時はQUOTA_WARNING_RATIO(default 0.8)
 ) -> FastAPI:
     """アプリを生成する。テストはFake実装を注入し、本番は省略時デフォルトを使う。"""
-    app = FastAPI(title="learningAssist backend")
+    # 設定検証は起動時に実施(フェイルファスト)。実体化はstart受信時まで遅延
+    translator_choice: TranslatorChoice | None = None
+    if translator is None:
+        translator_choice, warn_fallback = resolve_translator(
+            os.getenv("TRANSLATOR") or None, os.getenv("DEEPL_API_KEY") or None
+        )
+        if warn_fallback:
+            logger.warning(
+                "DEEPL_API_KEY未設定のためFakeTranslator([JA]仮訳)で動作します"
+            )
+    ratio = (
+        quota_warning_ratio
+        if quota_warning_ratio is not None
+        else float(os.getenv("QUOTA_WARNING_RATIO", str(DEFAULT_QUOTA_WARNING_RATIO)))
+    )
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # ウォームアップと起動時usageログはバックグラウンドで実行し、起動をブロックしない
+        async def startup_tasks() -> None:
+            warmup_target = asr if asr is not None else _default_asr()
+            await warmup_asr(warmup_target)
+            if translator_choice == "deepl":
+                startup_translator = _build_translator("deepl")
+                try:
+                    await _log_official_usage(startup_translator, "startup")
+                finally:
+                    await startup_translator.aclose()  # type: ignore[attr-defined]
+
+        task = asyncio.create_task(startup_tasks())
+        yield
+        if not task.done():
+            task.cancel()
+
+    app = FastAPI(title="learningAssist backend", lifespan=lifespan)
     app.state.busy = False  # 同時接続1の管理(spec.md: シングルユーザー前提)
 
     @app.websocket("/ws/audio")
@@ -67,6 +132,45 @@ def create_app(
             await websocket.send_text(event.model_dump_json())
 
         pipeline: TranscriptionPipeline | None = None
+        session_translator: Translator | None = None
+
+        async def close_session_translator() -> None:
+            nonlocal session_translator
+            if session_translator is None:
+                return
+            await _log_official_usage(session_translator, "session end")
+            logger.info(
+                "session translated chars (increment): %d",
+                session_translator.chars_used,
+            )
+            aclose = getattr(session_translator, "aclose", None)
+            if aclose is not None and translator is None:  # 注入品は呼び出し側の管理
+                await aclose()
+            session_translator = None
+
+        async def notify_quota_if_needed() -> None:
+            """公式usageベースのquota警告(1セッション1回 = start時に判定)。"""
+            assert session_translator is not None
+            get_usage = getattr(session_translator, "get_usage", None)
+            if get_usage is None:
+                return
+            try:
+                usage = await get_usage()
+            except Exception as exc:
+                logger.warning("DeepL usage fetch failed (session start): %s", exc)
+                return
+            if is_quota_exceeded(usage, ratio):
+                await emit(
+                    ErrorEvent(
+                        code="quota_warning",
+                        message=(
+                            f"DeepL usage {usage.character_count}/{usage.character_limit}"
+                            f" exceeds {ratio:.0%} threshold"
+                        ),
+                        recoverable=True,
+                    )
+                )
+
         try:
             while True:
                 message = await websocket.receive()
@@ -75,28 +179,38 @@ def create_app(
                 if message.get("text") is not None:
                     control = parse_control_message(message["text"])
                     if isinstance(control, StartMessage):
+                        session_translator = (
+                            translator
+                            if translator is not None
+                            else _build_translator(translator_choice or "fake")
+                        )
                         pipeline = TranscriptionPipeline(
                             segmenter=VADSegmenter(
                                 detector if detector is not None else _default_detector(),
                                 segmenter_config or SegmenterConfig(),
                             ),
                             asr=asr if asr is not None else _default_asr(),
-                            translator=(
-                                translator if translator is not None else _default_translator()
-                            ),
+                            translator=session_translator,
                             emit=emit,
+                            scheduler=AsyncioScheduler(),
                         )
                         logger.info("session started")
+                        await notify_quota_if_needed()
                     else:  # stop
                         if pipeline is not None:
                             await pipeline.finish()
                             pipeline = None
+                        await close_session_translator()
                         logger.info("session stopped")
                 elif message.get("bytes") is not None and pipeline is not None:
                     await pipeline.process_chunk(message["bytes"])
         except WebSocketDisconnect:
             pass
         finally:
+            if pipeline is not None:
+                pipeline.abort()
+            with contextlib.suppress(Exception):
+                await close_session_translator()
             app.state.busy = False
 
     return app

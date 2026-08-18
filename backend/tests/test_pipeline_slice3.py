@@ -43,6 +43,8 @@ class FakeScheduler:
         self._entries = [e for e in self._entries if e not in due]
         for entry in due:
             await entry.callback()
+        # コールバックが生成した翻訳タスク(create_task)を実行させる
+        await asyncio.sleep(0)
 
 
 def make_pipeline(

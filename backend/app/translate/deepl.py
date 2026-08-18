@@ -1,4 +1,4 @@
-"""DeepL API(無料枠)による本番Translator実装(スタブ — 手順4で実装)。
+"""DeepL API(無料枠)による本番Translator実装。
 
 - `Translator` 抽象IF準拠(translate / chars_used)
 - usage APIで公式の累計使用量を取得する(quota判定は character_limit を分母とし、
@@ -24,7 +24,7 @@ class Usage:
 
 def is_quota_exceeded(usage: Usage, ratio: float) -> bool:
     """累計使用量が character_limit × ratio 以上なら True。"""
-    raise NotImplementedError
+    return usage.character_count >= usage.character_limit * ratio
 
 
 class DeepLTranslator:
@@ -36,19 +36,48 @@ class DeepLTranslator:
         base_url: str = "https://api-free.deepl.com/v2",
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        raise NotImplementedError
+        self._client = httpx.AsyncClient(
+            base_url=base_url,
+            headers={"Authorization": f"DeepL-Auth-Key {api_key}"},
+            timeout=15.0,
+            transport=transport,
+        )
+        self._chars_used = 0
 
     async def translate(
         self, text: str, source: str = "EN", target: str = "JA"
     ) -> str:
-        raise NotImplementedError
+        try:
+            response = await self._client.post(
+                "/translate",
+                data={"text": text, "source_lang": source, "target_lang": target},
+            )
+            response.raise_for_status()
+            translated = response.json()["translations"][0]["text"]
+        except httpx.HTTPError as exc:
+            raise TranslationError(f"DeepL translate failed: {exc}") from exc
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise TranslationError(f"unexpected DeepL response: {exc}") from exc
+        self._chars_used += len(text)  # 成功時のみカウント
+        return str(translated)
 
     @property
     def chars_used(self) -> int:
-        raise NotImplementedError
+        return self._chars_used
 
     async def get_usage(self) -> Usage:
-        raise NotImplementedError
+        try:
+            response = await self._client.get("/usage")
+            response.raise_for_status()
+            data = response.json()
+            return Usage(
+                character_count=int(data["character_count"]),
+                character_limit=int(data["character_limit"]),
+            )
+        except httpx.HTTPError as exc:
+            raise TranslationError(f"DeepL usage failed: {exc}") from exc
+        except (KeyError, TypeError, ValueError) as exc:
+            raise TranslationError(f"unexpected DeepL usage response: {exc}") from exc
 
     async def aclose(self) -> None:
-        raise NotImplementedError
+        await self._client.aclose()

@@ -35,13 +35,21 @@ pytest
 
 # 統合テスト(ローカルのみ。tests/fixtures/ にWAVが必要。[local] のインストールが必要)
 pytest -m integration -s --log-cli-level=INFO
+
+# DeepL実接続テスト(.envにDEEPL_API_KEYが必要。未設定ならskip)
+pytest -m deepl
 ```
 
 ## サーバー起動
 
 ```bash
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+# .env の内容(DEEPL_API_KEY等)を読み込んで起動する
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --env-file .env
 ```
+
+起動時にASRウォームアップ(無音1秒の推論)がバックグラウンドで走り、
+初回セグメントの遅延を解消する。DeepL構成では起動時とセッション停止時に
+公式usage(累計使用量)をログ出力する。
 
 ## WAV流し込み(スライス①の動作確認)
 

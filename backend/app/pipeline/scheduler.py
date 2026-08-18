@@ -4,6 +4,7 @@
 Scheduler 経由でコールバックを予約する。テストでは擬似時計を注入し、
 実時間sleepに依存しない(test-plan.md §2)。
 """
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
@@ -20,8 +21,20 @@ class Scheduler(Protocol):
         ...
 
 
+class _AsyncioHandle:
+    def __init__(self, handle: "asyncio.TimerHandle") -> None:
+        self._handle = handle
+
+    def cancel(self) -> None:
+        self._handle.cancel()
+
+
 class AsyncioScheduler:
-    """本番実装: asyncioイベントループのタイマーを使う(スタブ — 手順4で実装)。"""
+    """本番実装: asyncioイベントループのタイマーを使う。"""
 
     def call_later(self, delay_s: float, callback: AsyncCallback) -> CancelHandle:
-        raise NotImplementedError
+        loop = asyncio.get_running_loop()
+        handle = loop.call_later(
+            delay_s, lambda: asyncio.ensure_future(callback())
+        )
+        return _AsyncioHandle(handle)

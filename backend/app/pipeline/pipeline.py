@@ -4,6 +4,7 @@
 → Translator → イベントpush。
 ASR・翻訳は抽象IF(ASREngine / Translator)のみに依存する。
 """
+import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -11,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from app.asr.base import ASREngine, AudioSegment
 from app.pipeline.finalize import SentenceFinalizer
 from app.pipeline.ring_buffer import RingBuffer
-from app.pipeline.scheduler import Scheduler
+from app.pipeline.scheduler import CancelHandle, Scheduler
 from app.pipeline.segmenter import VADSegmenter
 from app.translate.base import Translator
 from app.ws.messages import ErrorEvent, ServerEvent, TranscriptEvent
@@ -52,6 +53,8 @@ class TranscriptionPipeline:
         self._ingress = RingBuffer(capacity=INGRESS_BUFFER_SECONDS * BYTES_PER_SECOND)
         self._seq = 0
         self._interim_by_id: dict[str, TranscriptEvent] = {}  # final待ちのinterim
+        self._silence_timer: "CancelHandle | None" = None
+        self._translation_tasks: set["asyncio.Task[None]"] = set()
 
     async def process_chunk(self, data: bytes) -> None:
         """音声チャンクを投入し、発生したイベントを emit に流す。"""
@@ -59,16 +62,46 @@ class TranscriptionPipeline:
         buffered = self._ingress.pop(len(self._ingress))
         for segment in self._segmenter.push(buffered):
             await self._handle_segment(segment)
-        # 無音2秒ルールによる確定
+        # 無音2秒ルールによる確定(チャンク到着時の評価)
         for seg_id in self._finalizer.on_silence(self._segmenter.silence_duration):
             await self._finalize(seg_id)
+        # チャンク到着が止まっても確定するよう、タイマーでも予約する(スライス③)
+        self._cancel_silence_timer()
+        self._schedule_silence_finalize()
 
     async def finish(self) -> None:
         """ストリーム終端。未確定セグメントを flush して確定まで進める。"""
+        self._cancel_silence_timer()
         for segment in self._segmenter.flush():
             await self._handle_segment(segment)
         for seg_id in list(self._interim_by_id):
             await self._finalize(seg_id)
+        # 非同期実行中の翻訳が完了するまで待つ
+        if self._translation_tasks:
+            await asyncio.gather(*list(self._translation_tasks))
+
+    def abort(self) -> None:
+        """切断時の後始末: 予約済みタイマーを取り消す(finish()を経ない終了用)。"""
+        self._cancel_silence_timer()
+
+    def _cancel_silence_timer(self) -> None:
+        if self._silence_timer is not None:
+            self._silence_timer.cancel()
+            self._silence_timer = None
+
+    def _schedule_silence_finalize(self) -> None:
+        """確定待ちセグメントがあれば、無音2秒到達時点での確定を予約する。"""
+        if self._scheduler is None or self._finalizer.pending_id is None:
+            return
+        timeout = self._finalizer.silence_timeout_s
+        delay = max(0.0, timeout - self._segmenter.silence_duration)
+
+        async def fire() -> None:
+            # タイマー発火 = 無音がtimeoutに到達
+            for seg_id in self._finalizer.on_silence(timeout):
+                await self._finalize(seg_id)
+
+        self._silence_timer = self._scheduler.call_later(delay, fire)
 
     async def _handle_segment(self, segment: AudioSegment) -> None:
         elapsed_start = time.perf_counter()
@@ -108,28 +141,40 @@ class TranscriptionPipeline:
             await self._finalize(finalize_id)
 
     async def _finalize(self, seg_id: str) -> None:
+        """確定処理。翻訳は非同期タスクで行い、後続セグメントのASRをブロックしない。
+
+        finalイベントの発火順序は保証しない(interfaces.md §1.3)。
+        """
         interim = self._interim_by_id.pop(seg_id, None)
         if interim is None:
             return
+        task = asyncio.create_task(self._translate_and_emit(interim))
+        self._translation_tasks.add(task)
+        task.add_done_callback(self._translation_tasks.discard)
+
+    async def _translate_and_emit(self, interim: TranscriptEvent) -> None:
         ja: str | None
         error: ErrorEvent | None = None
         try:
             ja = await self._translator.translate(interim.en)
         except Exception as exc:  # 翻訳失敗 → final(ja=null) + error
-            logger.warning("translation failed for %s: %s", seg_id, exc)
+            logger.warning("translation failed for %s: %s", interim.id, exc)
             ja = None
             error = ErrorEvent(
                 code="translate_failed", message=str(exc), recoverable=True
             )
-        await self._emit(
-            TranscriptEvent(
-                id=seg_id,
-                state="final",
-                en=interim.en,
-                ja=ja,
-                start=interim.start,
-                end=interim.end,
+        try:
+            await self._emit(
+                TranscriptEvent(
+                    id=interim.id,
+                    state="final",
+                    en=interim.en,
+                    ja=ja,
+                    start=interim.start,
+                    end=interim.end,
+                )
             )
-        )
-        if error is not None:
-            await self._emit(error)
+            if error is not None:
+                await self._emit(error)
+        except Exception as exc:  # 切断後のタイマー発火等でemit先が閉じている場合
+            logger.debug("emit failed for %s (connection closed?): %s", interim.id, exc)

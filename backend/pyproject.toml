@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.7",
     "numpy>=1.26",
     "websockets>=12.0",
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
@@ -16,7 +17,6 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
-    "httpx>=0.27",
 ]
 # ローカル実行用(macOS専用。CIではインストールしない)
 local = [
@@ -27,10 +27,12 @@ local = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-# デフォルトはユニットテストのみ。統合テストは `pytest -m integration` で明示実行
-addopts = "-m 'not integration'"
+# デフォルトはユニットテストのみ。統合テストは `pytest -m integration`、
+# DeepL実接続テストは `pytest -m deepl` で明示実行
+addopts = "-m 'not integration and not deepl'"
 markers = [
     "integration: 実モデルを使う統合テスト(ローカルのみ、CI除外)",
+    "deepl: DeepL実接続テスト(キーあり時のみローカル実行、CI除外)",
 ]
 
 [tool.setuptools.packages.find]

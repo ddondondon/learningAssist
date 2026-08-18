@@ -144,7 +144,7 @@ Pydanticモデルと1:1対応させる。スライス②実装時に `frontend/l
 | 変数 | デフォルト | 説明 |
 |---|---|---|
 | ASR_MODEL | `small` | mlx-whisperのモデル名(small / base) |
-| TRANSLATOR | (下記) | 翻訳実装の選択: `deepl` \| `fake`。未指定時は `DEEPL_API_KEY` があれば `deepl`、なければ `fake`(この場合は起動時に警告ログを出す) |
+| TRANSLATOR | (下記) | 翻訳実装の選択: `deepl` \| `fake`。未指定時は `DEEPL_API_KEY` があれば `deepl`、なければ `fake`(この場合は起動時に警告ログを出す)。**`deepl` 明示かつキー未設定は起動時エラー**(フェイルファスト。設定の検証は起動時、翻訳係の実体化はstart受信時の遅延解決) |
 | DEEPL_API_KEY | なし | DeepL APIの認証キー(スライス③以降) |
 | QUOTA_WARNING_RATIO | `0.8` | `quota_warning` を発火する使用率閾値(usage APIの `character_limit` に対する割合) |
 
