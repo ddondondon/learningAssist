@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 from app.asr.base import ASREngine, AudioSegment
 from app.pipeline.finalize import SentenceFinalizer
 from app.pipeline.ring_buffer import RingBuffer
+from app.pipeline.scheduler import Scheduler
 from app.pipeline.segmenter import VADSegmenter
 from app.translate.base import Translator
 from app.ws.messages import ErrorEvent, ServerEvent, TranscriptEvent
@@ -40,7 +41,9 @@ class TranscriptionPipeline:
         asr: ASREngine,
         translator: Translator,
         emit: EventSink,
+        scheduler: "Scheduler | None" = None,  # 無音2秒のタイマー駆動確定用(スライス③)
     ) -> None:
+        self._scheduler = scheduler
         self._segmenter = segmenter
         self._asr = asr
         self._translator = translator

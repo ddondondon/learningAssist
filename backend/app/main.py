@@ -43,6 +43,7 @@ def create_app(
     translator: Translator | None = None,
     detector: SpeechDetector | None = None,
     segmenter_config: SegmenterConfig | None = None,
+    quota_warning_ratio: float | None = None,  # 未指定時はQUOTA_WARNING_RATIO(default 0.8)
 ) -> FastAPI:
     """アプリを生成する。テストはFake実装を注入し、本番は省略時デフォルトを使う。"""
     app = FastAPI(title="learningAssist backend")
