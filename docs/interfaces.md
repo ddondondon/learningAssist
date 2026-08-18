@@ -77,7 +77,7 @@
 | quota_warning | true | DeepL無料枠の残量警告。字幕処理は継続する |
 | busy | false | 同時接続1の制限により接続拒否。サーバーは送信後に接続を閉じる |
 
-**`quota_warning` の発火条件(スライス③)**: DeepL usage APIから取得した公式の月間使用量が、無料枠(50万文字)×閾値(デフォルト0.8。`QUOTA_WARNING_RATIO` で設定)を超えている場合に発火する。通知は**1セッション(start〜stop)につき1回**のみ。
+**`quota_warning` の発火条件(スライス③)**: DeepL usage APIから取得した公式の累計使用量が、`character_limit`(usage APIが返す上限。現行プラン: API Developer、総量100万文字・月次リセットなし)×閾値(デフォルト0.8。`QUOTA_WARNING_RATIO` で設定)を超えている場合に発火する。上限値はハードコードせず、常にusage APIの値を分母に使う。通知は**1セッション(start〜stop)につき1回**のみ。
 
 ## 2. バックエンド抽象インターフェース(Python)
 
@@ -145,8 +145,8 @@ Pydanticモデルと1:1対応させる。スライス②実装時に `frontend/l
 |---|---|---|
 | ASR_MODEL | `small` | mlx-whisperのモデル名(small / base) |
 | TRANSLATOR | (下記) | 翻訳実装の選択: `deepl` \| `fake`。未指定時は `DEEPL_API_KEY` があれば `deepl`、なければ `fake`(この場合は起動時に警告ログを出す) |
-| DEEPL_API_KEY | なし | DeepL API Freeの認証キー(スライス③以降) |
-| QUOTA_WARNING_RATIO | `0.8` | `quota_warning` を発火する使用率閾値(無料枠50万文字に対する割合) |
+| DEEPL_API_KEY | なし | DeepL APIの認証キー(スライス③以降) |
+| QUOTA_WARNING_RATIO | `0.8` | `quota_warning` を発火する使用率閾値(usage APIの `character_limit` に対する割合) |
 
 ## 6. 音声処理の規約(フロント)
 

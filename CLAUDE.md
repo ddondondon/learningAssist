@@ -25,7 +25,7 @@
 - フロントエンド: Next.js (TypeScript)
 - バックエンド: FastAPI (Python 3.11+)
 - ASR: mlx-whisper (`small` モデル) — M1 Mac / Metal GPU 前提
-- 翻訳: DeepL API Free
+- 翻訳: DeepL API(無料枠。現行プラン: API Developer、総量100万文字・月次リセットなし)
 - 通信: WebSocket(音声はバイナリ、イベントはJSON)
 - テスト: pytest(バックエンド)、フロントは純粋関数のみユニットテスト
 
