@@ -53,12 +53,25 @@
   "type": "entity",
   "id": "ent-7",
   "name": "Jerome Powell",
+  "name_ja": "ジェローム・パウエル",
   "kind": "person",
   "summary_ja": "米連邦準備制度理事会(FRB)議長。...",
-  "sources": [{ "title": "...", "url": "https://..." }],
+  "thumbnail_url": "https://upload.wikimedia.org/...",
+  "source": { "title": "Wikipedia", "url": "https://ja.wikipedia.org/wiki/..." },
   "first_mentioned_at": 130.2
 }
 ```
+
+| フィールド | 型 | 説明 |
+|---|---|---|
+| id | string | `ent-<連番>` |
+| name | string | 原語名(抽出結果) |
+| name_ja | string | 日本語名(LLM抽出。Wikipedia検索キーと主表示に使用)。**適切な日本語名がない場合は原語をそのまま入れる**(不自然な創作カタカナを防ぐため。LLMプロンプトにも同旨を指示する) |
+| kind | "person" \| "org" \| "topic" | 種別(④で確定) |
+| summary_ja | string \| null | Wikipedia要約。**情報なしカードの場合は null** |
+| thumbnail_url | string \| null | サムネイル画像URL(なければ null) |
+| source | { title, url } \| null | 情報源リンク(④はWikipedia記事)。情報なし時は null |
+| first_mentioned_at | number | 初出のセッション秒 |
 
 #### error イベント
 
@@ -66,7 +79,7 @@
 { "type": "error", "code": "asr_failed", "message": "...", "recoverable": true }
 ```
 
-エラーコード: `asr_failed` / `translate_failed` / `quota_warning`(DeepL残量逼迫) / `busy`(2本目接続拒否)
+エラーコード: `asr_failed` / `translate_failed` / `quota_warning`(DeepL残量逼迫) / `busy`(2本目接続拒否) / `entity_failed`(エンティティ抽出・情報取得の失敗。スライス④)
 
 `recoverable` の定義: **この接続のセッションを継続できるか**。`true` なら当該イベントの影響は局所的(セグメント単位)で、クライアントは接続を維持してよい。`false` ならこの接続では継続できない(サーバーは接続を閉じる)。
 
@@ -76,6 +89,7 @@
 | translate_failed | true | 当該セグメントは `final(ja=null)` で確定し、後続の翻訳は継続する |
 | quota_warning | true | DeepL無料枠の残量警告。字幕処理は継続する |
 | busy | false | 同時接続1の制限により接続拒否。サーバーは送信後に接続を閉じる |
+| entity_failed | true | エンティティ抽出・情報取得の失敗。該当バッチは破棄されるが字幕処理・後続バッチは継続する。フロントはカード欄側に控えめに表示(字幕ストリームには出さない)。同一セッション内の連続失敗は1回のみ通知 |
 
 **`quota_warning` の発火条件(スライス③)**: DeepL usage APIから取得した公式の累計使用量が、`character_limit`(usage APIが返す上限。現行プラン: API Developer、総量100万文字・月次リセットなし)×閾値(デフォルト0.8。`QUOTA_WARNING_RATIO` で設定)を超えている場合に発火する。上限値はハードコードせず、常にusage APIの値を分母に使う。通知は**1セッション(start〜stop)につき1回**のみ。
 
@@ -147,6 +161,10 @@ Pydanticモデルと1:1対応させる。スライス②実装時に `frontend/l
 | TRANSLATOR | (下記) | 翻訳実装の選択: `deepl` \| `fake`。未指定時は `DEEPL_API_KEY` があれば `deepl`、なければ `fake`(この場合は起動時に警告ログを出す)。**`deepl` 明示かつキー未設定は起動時エラー**(フェイルファスト。設定の検証は起動時、翻訳係の実体化はstart受信時の遅延解決) |
 | DEEPL_API_KEY | なし | DeepL APIの認証キー(スライス③以降) |
 | QUOTA_WARNING_RATIO | `0.8` | `quota_warning` を発火する使用率閾値(usage APIの `character_limit` に対する割合) |
+| EXTRACTOR | (下記) | エンティティ抽出の選択: `claude` \| `fake`。規則はTRANSLATORと同じ: 未指定時は `ANTHROPIC_API_KEY` があれば `claude`、なければ `fake`(起動時警告ログ)。**`claude` 明示かつキー未設定は起動時エラー** |
+| ANTHROPIC_API_KEY | なし | Anthropic APIの認証キー(スライス④以降) |
+| ANTHROPIC_MODEL | (スパイクで確定) | エンティティ抽出に使うモデル名(Haiku系を既定とする) |
+| ENTITY_BUFFER_SECONDS | `30` | エンティティ抽出のfinalテキストバッファ長(秒) |
 
 ## 6. 音声処理の規約(フロント)
 
