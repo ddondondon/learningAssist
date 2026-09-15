@@ -29,11 +29,13 @@ local = [
 asyncio_mode = "auto"
 testpaths = ["tests"]
 # デフォルトはユニットテストのみ。統合テストは `pytest -m integration`、
-# DeepL実接続テストは `pytest -m deepl` で明示実行
-addopts = "-m 'not integration and not deepl'"
+# 実接続テストは `pytest -m deepl` / `-m anthropic` / `-m wikipedia` で明示実行
+addopts = "-m 'not integration and not deepl and not anthropic and not wikipedia'"
 markers = [
     "integration: 実モデルを使う統合テスト(ローカルのみ、CI除外)",
     "deepl: DeepL実接続テスト(キーあり時のみローカル実行、CI除外)",
+    "anthropic: Anthropic実接続テスト(キーあり時のみローカル実行、CI除外)",
+    "wikipedia: Wikipedia実接続テスト(実ネットワーク使用、CI除外)",
 ]
 
 [tool.setuptools.packages.find]

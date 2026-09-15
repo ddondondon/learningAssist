@@ -20,7 +20,7 @@ jobs:
       - name: Install dependencies (dev only)
         run: pip install -e ".[dev]"
       - name: Run unit tests
-        run: pytest -m "not integration and not deepl" -v
+        run: pytest -m "not integration and not deepl and not anthropic and not wikipedia" -v
 
   frontend:
     runs-on: ubuntu-latest
