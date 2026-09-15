@@ -8,7 +8,7 @@ import styles from "./page.module.css";
 import { useCaptureSession } from "./useCaptureSession";
 
 export default function Home() {
-  const { status, subtitles, elapsedSeconds, notice, start, stop } =
+  const { status, subtitles, entities, elapsedSeconds, notice, start, stop } =
     useCaptureSession();
   const showStartPanel = status === "idle" && subtitles.lines.length === 0;
 
@@ -37,7 +37,7 @@ export default function Home() {
           <SubtitleStream lines={subtitles.lines} />
         )}
       </main>
-      <EntityPanel />
+      <EntityPanel state={entities} />
     </div>
   );
 }

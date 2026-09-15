@@ -12,6 +12,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { downsampleTo16k, float32ToPcm16 } from "@/lib/audio";
 import { totalElapsedSeconds } from "@/lib/elapsed";
+import {
+  INITIAL_ENTITY_STATE,
+  applyEntityEvent,
+  startNewEntitySession,
+  type EntityPanelState,
+} from "@/lib/entities";
 import { parseServerEvent } from "@/lib/events";
 import {
   INITIAL_SUBTITLE_STATE,
@@ -61,6 +67,7 @@ function emptyResources(): SessionResources {
 export function useCaptureSession() {
   const [status, setStatus] = useState<CaptureStatus>("idle");
   const [subtitles, setSubtitles] = useState<SubtitleState>(INITIAL_SUBTITLE_STATE);
+  const [entities, setEntities] = useState<EntityPanelState>(INITIAL_ENTITY_STATE);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -143,6 +150,7 @@ export function useCaptureSession() {
     // セッション開始: 区切り行挿入・fatal解除・セッション番号更新・
     // タイムスタンプ累計換算用オフセット設定(ui-design.md §6)
     setSubtitles((s) => startNewSession(s, accumulatedSecondsRef.current));
+    setEntities(startNewEntitySession); // カードはセッション内スコープ(ui-design.md §4-C)
     updateStatus("connecting");
 
     // 1. タブ共有(video必須。取得後に即破棄)
@@ -192,6 +200,7 @@ export function useCaptureSession() {
       const serverEvent = parseServerEvent(event.data);
       if (serverEvent === null) return; // 不正イベントは無視
       setSubtitles((s) => applyServerEvent(s, serverEvent));
+      setEntities((s) => applyEntityEvent(s, serverEvent));
       if (serverEvent.type === "error" && !serverEvent.recoverable) {
         fatalStop();
       }
@@ -252,5 +261,5 @@ export function useCaptureSession() {
     return () => releaseResources();
   }, [releaseResources]);
 
-  return { status, subtitles, elapsedSeconds, notice, start, stop };
+  return { status, subtitles, entities, elapsedSeconds, notice, start, stop };
 }

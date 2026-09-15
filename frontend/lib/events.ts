@@ -15,7 +15,10 @@ const ERROR_CODES: readonly ErrorCode[] = [
   "translate_failed",
   "quota_warning",
   "busy",
+  "entity_failed",
 ];
+
+const ENTITY_KINDS = ["person", "org", "topic"] as const;
 
 /**
  * 受信テキストフレームを ServerEvent として検証する。
@@ -87,19 +90,22 @@ function parseEntity(obj: Record<string, unknown>): EntityEvent | null {
   if (
     typeof obj.id === "string" &&
     typeof obj.name === "string" &&
-    typeof obj.kind === "string" &&
-    typeof obj.summary_ja === "string" &&
-    Array.isArray(obj.sources) &&
-    obj.sources.every(isSourceRef) &&
+    typeof obj.name_ja === "string" &&
+    ENTITY_KINDS.includes(obj.kind as (typeof ENTITY_KINDS)[number]) &&
+    (obj.summary_ja === null || typeof obj.summary_ja === "string") &&
+    (obj.thumbnail_url === null || typeof obj.thumbnail_url === "string") &&
+    (obj.source === null || isSourceRef(obj.source)) &&
     typeof obj.first_mentioned_at === "number"
   ) {
     return {
       type: "entity",
       id: obj.id,
       name: obj.name,
-      kind: obj.kind,
+      name_ja: obj.name_ja,
+      kind: obj.kind as (typeof ENTITY_KINDS)[number],
       summary_ja: obj.summary_ja,
-      sources: obj.sources,
+      thumbnail_url: obj.thumbnail_url,
+      source: obj.source,
       first_mentioned_at: obj.first_mentioned_at,
     };
   }

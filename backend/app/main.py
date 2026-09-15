@@ -15,13 +15,21 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from app.asr.base import ASREngine
 from app.asr.warmup import warmup_asr
 from app.entity.base import EntityExtractor, EntityInfoProvider
+from app.entity.select import ExtractorChoice, resolve_extractor
+from app.entity.worker import DEFAULT_BUFFER_SECONDS, EntityWorker
 from app.pipeline.pipeline import TranscriptionPipeline
 from app.pipeline.scheduler import AsyncioScheduler
 from app.pipeline.segmenter import SegmenterConfig, SpeechDetector, VADSegmenter
 from app.translate.base import Translator
 from app.translate.deepl import is_quota_exceeded
 from app.translate.select import TranslatorChoice, resolve_translator
-from app.ws.messages import ErrorEvent, ServerEvent, StartMessage, parse_control_message
+from app.ws.messages import (
+    ErrorEvent,
+    ServerEvent,
+    StartMessage,
+    TranscriptEvent,
+    parse_control_message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +62,32 @@ def _build_translator(choice: TranslatorChoice) -> Translator:
     from app.translate.fake import FakeTranslator
 
     return FakeTranslator()
+
+
+def _build_extractor(choice: ExtractorChoice) -> EntityExtractor:
+    if choice == "claude":
+        from app.entity.claude import DEFAULT_MODEL, ClaudeExtractor
+
+        return ClaudeExtractor(
+            api_key=os.environ["ANTHROPIC_API_KEY"],
+            model=os.getenv("ANTHROPIC_MODEL", DEFAULT_MODEL),
+        )
+    from app.entity.fake import FakeExtractor
+
+    return FakeExtractor()
+
+
+def _build_info_provider() -> EntityInfoProvider:
+    from app.entity.wikipedia import WikipediaProvider
+
+    return WikipediaProvider()
+
+
+async def _close_quietly(obj: object) -> None:
+    aclose = getattr(obj, "aclose", None)
+    if aclose is not None:
+        with contextlib.suppress(Exception):
+            await aclose()
 
 
 async def _log_official_usage(translator: Translator, when: str) -> None:
@@ -102,6 +136,20 @@ def create_app(
         if quota_warning_ratio is not None
         else float(os.getenv("QUOTA_WARNING_RATIO", str(DEFAULT_QUOTA_WARNING_RATIO)))
     )
+    extractor_choice: ExtractorChoice | None = None
+    if extractor is None:
+        extractor_choice, warn_extractor = resolve_extractor(
+            os.getenv("EXTRACTOR") or None, os.getenv("ANTHROPIC_API_KEY") or None
+        )
+        if warn_extractor:
+            logger.warning(
+                "ANTHROPIC_API_KEY未設定のためエンティティ抽出はFake(カードなし)で動作します"
+            )
+    buffer_seconds = (
+        entity_buffer_seconds
+        if entity_buffer_seconds is not None
+        else float(os.getenv("ENTITY_BUFFER_SECONDS", str(DEFAULT_BUFFER_SECONDS)))
+    )
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -143,6 +191,26 @@ def create_app(
 
         pipeline: TranscriptionPipeline | None = None
         session_translator: Translator | None = None
+        entity_worker: EntityWorker | None = None
+        session_extractor: EntityExtractor | None = None
+        session_provider: EntityInfoProvider | None = None
+
+        async def close_entity_resources() -> None:
+            nonlocal session_extractor, session_provider
+            calls = getattr(session_extractor, "calls", None)
+            input_chars = getattr(session_extractor, "input_chars", None)
+            if isinstance(calls, int):
+                logger.info(
+                    "entity extraction cost (session): %d calls, %s input chars",
+                    calls,
+                    input_chars,
+                )
+            if session_extractor is not None and extractor is None:  # 注入品は呼び出し側管理
+                await _close_quietly(session_extractor)
+            if session_provider is not None and info_provider is None:
+                await _close_quietly(session_provider)
+            session_extractor = None
+            session_provider = None
 
         async def close_session_translator() -> None:
             nonlocal session_translator
@@ -194,6 +262,33 @@ def create_app(
                             if translator is not None
                             else _build_translator(translator_choice or "fake")
                         )
+                        session_extractor = (
+                            extractor
+                            if extractor is not None
+                            else _build_extractor(extractor_choice or "fake")
+                        )
+                        session_provider = (
+                            info_provider
+                            if info_provider is not None
+                            else _build_info_provider()
+                        )
+                        entity_worker = EntityWorker(
+                            extractor=session_extractor,
+                            info_provider=session_provider,
+                            emit=emit,
+                            buffer_seconds=buffer_seconds,
+                        )
+
+                        async def emit_with_entity_tee(event: ServerEvent) -> None:
+                            await emit(event)
+                            # final確定テキストをエンティティワーカーへ流す(非ブロッキング)
+                            if (
+                                entity_worker is not None
+                                and isinstance(event, TranscriptEvent)
+                                and event.state == "final"
+                            ):
+                                entity_worker.add_final(event.en, event.start, event.end)
+
                         pipeline = TranscriptionPipeline(
                             segmenter=VADSegmenter(
                                 detector if detector is not None else _default_detector(),
@@ -201,7 +296,7 @@ def create_app(
                             ),
                             asr=asr if asr is not None else _default_asr(),
                             translator=session_translator,
-                            emit=emit,
+                            emit=emit_with_entity_tee,
                             scheduler=AsyncioScheduler(),
                         )
                         logger.info("session started")
@@ -210,6 +305,10 @@ def create_app(
                         if pipeline is not None:
                             await pipeline.finish()
                             pipeline = None
+                        if entity_worker is not None:
+                            await entity_worker.flush()
+                            entity_worker = None
+                        await close_entity_resources()
                         await close_session_translator()
                         logger.info("session stopped")
                 elif message.get("bytes") is not None and pipeline is not None:
@@ -219,6 +318,10 @@ def create_app(
         finally:
             if pipeline is not None:
                 pipeline.abort()
+            if entity_worker is not None:
+                entity_worker.abort()
+            with contextlib.suppress(Exception):
+                await close_entity_resources()
             with contextlib.suppress(Exception):
                 await close_session_translator()
             app.state.busy = False

@@ -27,15 +27,19 @@ async def test_lookup_success_builds_url_and_parses_summary() -> None:
     captured: dict = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        # request.url.path はデコード済み。エンコードはraw_pathで確認する
         captured["path"] = request.url.path
+        captured["raw_path"] = request.url.raw_path.decode()
         captured["ua"] = request.headers.get("User-Agent", "")
         return httpx.Response(200, json=SUMMARY_JSON)
 
     provider = make_provider(handler)
     info = await provider.lookup(POWELL)
 
-    expected = "/api/rest_v1/page/summary/" + urllib.parse.quote("ジェローム・パウエル", safe="")
-    assert captured["path"] == expected
+    assert captured["path"] == "/api/rest_v1/page/summary/ジェローム・パウエル"
+    assert (
+        urllib.parse.quote("ジェローム・パウエル", safe="") in captured["raw_path"]
+    )  # ワイヤ上はURLエンコード済み
     assert "learningAssist" in captured["ua"]  # User-Agent設定(利用ルール)
     assert info.summary_ja == SUMMARY_JSON["extract"]
     assert info.thumbnail_url == "https://upload.wikimedia.org/powell.jpg"

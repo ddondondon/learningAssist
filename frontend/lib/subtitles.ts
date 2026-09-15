@@ -111,6 +111,9 @@ export function applyServerEvent(
       return { ...state, lines: capLines(lines, maxLines) };
     }
     case "error": {
+      if (event.code === "entity_failed") {
+        return state; // カード欄側で扱う(ui-design.md C-7。字幕には出さない)
+      }
       const lines: SubtitleLine[] = [
         ...state.lines,
         { kind: "error", code: event.code, message: event.message },

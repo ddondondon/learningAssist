@@ -41,10 +41,27 @@ export function applyEntityEvent(
   event: ServerEvent,
   maxCards: number = MAX_CARDS_DEFAULT,
 ): EntityPanelState {
-  void state;
-  void event;
-  void maxCards;
-  throw new Error("not implemented");
+  if (event.type === "entity") {
+    if (state.cards.some((card) => card.id === event.id)) {
+      return state; // 重複IDは無視(排除はバックエンド責務。防御的に)
+    }
+    const card: EntityCard = {
+      id: event.id,
+      name: event.name,
+      name_ja: event.name_ja,
+      kind: event.kind,
+      summary_ja: event.summary_ja,
+      thumbnail_url: event.thumbnail_url,
+      source: event.source,
+      first_mentioned_at: event.first_mentioned_at,
+    };
+    const cards = [card, ...state.cards].slice(0, maxCards); // 新着順・古い末尾から破棄
+    return { ...state, cards };
+  }
+  if (event.type === "error" && event.code === "entity_failed") {
+    return { ...state, errorNotice: true };
+  }
+  return state; // transcriptや他のerrorは字幕側で扱う
 }
 
 /** キャプチャ(再)開始時: カードと注意行をクリアする(セッション内スコープ)。 */
@@ -52,5 +69,5 @@ export function startNewEntitySession(
   state: EntityPanelState,
 ): EntityPanelState {
   void state;
-  throw new Error("not implemented");
+  return { cards: [], errorNotice: false };
 }

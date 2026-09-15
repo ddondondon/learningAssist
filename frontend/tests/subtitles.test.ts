@@ -69,6 +69,11 @@ describe("applyServerEvent: error", () => {
     s = applyServerEvent(s, interim("seg-1", "Hello"));
     expect(s.fatal).toBe(true);
   });
+
+  it("entity_failedは字幕ストリームに表示しない(カード欄側で扱う。ui-design C-7)", () => {
+    const s = applyServerEvent(INITIAL_SUBTITLE_STATE, error("entity_failed", true));
+    expect(s).toEqual(INITIAL_SUBTITLE_STATE);
+  });
 });
 
 describe("applyServerEvent: entity(スライス②では無視)", () => {
@@ -77,9 +82,11 @@ describe("applyServerEvent: entity(スライス②では無視)", () => {
       type: "entity",
       id: "ent-1",
       name: "X",
+      name_ja: "X",
       kind: "person",
-      summary_ja: "",
-      sources: [],
+      summary_ja: null,
+      thumbnail_url: null,
+      source: null,
       first_mentioned_at: 0,
     });
     expect(s).toEqual(INITIAL_SUBTITLE_STATE);

@@ -66,18 +66,22 @@ class SourceRef(BaseModel):
 
 
 class EntityEvent(BaseModel):
-    """スライス④で発火。①ではスキーマ定義のみ。"""
+    """エンティティ情報カード(スライス④。interfaces.md §1.3)。"""
 
     type: Literal["entity"] = "entity"
     id: str = Field(pattern=r"^ent-\d+$")
-    name: str = Field(min_length=1)
-    kind: str = Field(min_length=1)  # person / organization / topic(④で確定)
-    summary_ja: str
-    sources: list[SourceRef]
+    name: str = Field(min_length=1)  # 原語名
+    name_ja: str = Field(min_length=1)  # 日本語名(なければ原語のまま)
+    kind: Literal["person", "org", "topic"]
+    summary_ja: str | None  # 情報なしカードの場合はnull
+    thumbnail_url: str | None
+    source: SourceRef | None  # ④はWikipedia記事。情報なし時はnull
     first_mentioned_at: float = Field(ge=0)
 
 
-ErrorCode = Literal["asr_failed", "translate_failed", "quota_warning", "busy"]
+ErrorCode = Literal[
+    "asr_failed", "translate_failed", "quota_warning", "busy", "entity_failed"
+]
 
 
 class ErrorEvent(BaseModel):

@@ -48,19 +48,34 @@ export interface SourceRef {
   url: string;
 }
 
-/** 対応元: messages.py EntityEvent(スライス④で使用。②ではプレースホルダのみ) */
+/** 対応元: messages.py EntityEvent.kind(スライス④で確定) */
+export type EntityKind = "person" | "org" | "topic";
+
+/** 対応元: messages.py EntityEvent */
 export interface EntityEvent {
   type: "entity";
+  /** `ent-<連番>` */
   id: string;
+  /** 原語名 */
   name: string;
-  kind: string;
-  summary_ja: string;
-  sources: SourceRef[];
+  /** 日本語名(適切な日本語名がなければ原語のまま) */
+  name_ja: string;
+  kind: EntityKind;
+  /** 情報なしカードの場合はnull */
+  summary_ja: string | null;
+  thumbnail_url: string | null;
+  /** ④はWikipedia記事。情報なし時はnull */
+  source: SourceRef | null;
   first_mentioned_at: number;
 }
 
 /** 対応元: messages.py ErrorCode */
-export type ErrorCode = "asr_failed" | "translate_failed" | "quota_warning" | "busy";
+export type ErrorCode =
+  | "asr_failed"
+  | "translate_failed"
+  | "quota_warning"
+  | "busy"
+  | "entity_failed";
 
 /** 対応元: messages.py ErrorEvent */
 export interface ErrorEvent {

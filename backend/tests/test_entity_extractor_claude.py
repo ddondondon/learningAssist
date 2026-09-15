@@ -1,11 +1,13 @@
 """ClaudeExtractor単体(HTTPモック、CI対象・キー不要)。test-plan.md §2 ④(b)。
 
-公式anthropic SDKに httpx.MockTransport のクライアントを注入し、実通信なしで
+公式anthropic SDKにMockTransportのクライアントを注入し、実通信なしで
 リクエスト組み立て・応答解釈・エラー変換・コストカウンタを検証する。
+注意: anthropic SDK(1.5系)はHTTP層に httpx ではなく後継の httpx2 を使うため、
+注入するクライアントも httpx2 で構築する(APIはhttpx互換)。
 """
 import json
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from app.entity.base import ExtractionError
