@@ -37,9 +37,9 @@
 - 翻訳非同期化: 翻訳が遅くても後続セグメントのinterimが先に発火すること(finalの順序は非保証)
 
 ### スライス④の対象
-- エンティティワーカー(FakeExtractor/FakeInfoProvider使用、CI対象): バッファ駆動(`ENTITY_BUFFER_SECONDS` または文字数閾値)、正規化名による重複排除(既出集合、セッション内1回のみ)、**遅い抽出係でもtranscriptイベントが遅延しないこと**、entity_failed発行(不正応答はバッチ破棄・連続失敗は1回のみ通知)、entityイベントのスキーマ準拠
-- ClaudeExtractor単体(**HTTPモック**、CI対象・キー不要): リクエスト組み立て(モデル名・既出リストの受け渡し)、構造化JSON解釈、不正応答→バッチ破棄
-- WikipediaProvider単体(**HTTPモック**、CI対象): URL組み立て(name_ja)、リダイレクト追従、404→「情報なし」変換、User-Agent設定
+- エンティティワーカー(FakeExtractor/FakeInfoProvider使用、CI対象): バッファ駆動(`ENTITY_BUFFER_SECONDS` または文字数閾値)、正規化した**原語name**による重複排除(既出集合、セッション内1回のみ。**name_jaの揺れで同一人物のカードが2枚出ないこと**)、既出リストの原語ベース受け渡し、**遅い抽出係でもtranscriptイベントが遅延しないこと**、entity_failed発行(不正応答はバッチ破棄・連続失敗は1回のみ通知)、entityイベントのスキーマ準拠、空バッファでは抽出を呼ばないこと
+- ClaudeExtractor単体(**HTTPモック**、CI対象・キー不要): リクエスト組み立て(モデル名・既出リストの受け渡し)、構造化JSON解釈、不正応答→バッチ破棄、コストカウンタ(呼び出し回数・入力文字数)
+- WikipediaProvider単体(**HTTPモック**、CI対象): URL組み立て(name_ja)、リダイレクト追従、404→**原語nameで1回再検索**(解決時のログ記録含む)、両方404→「情報なし」変換、User-Agent設定
 - 抽出係の選択ロジック: `EXTRACTOR` 設定とキー有無(③のTRANSLATORと同じ規則。起動時フェイルファスト含む)
 - フロント(Vitest): entityイベントの検品、カードリスト更新ルール(新着順・上限20・重複IDの扱い)、entity_failedのカード欄エラー表示状態
 

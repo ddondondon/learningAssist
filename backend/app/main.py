@@ -14,6 +14,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from app.asr.base import ASREngine
 from app.asr.warmup import warmup_asr
+from app.entity.base import EntityExtractor, EntityInfoProvider
 from app.pipeline.pipeline import TranscriptionPipeline
 from app.pipeline.scheduler import AsyncioScheduler
 from app.pipeline.segmenter import SegmenterConfig, SpeechDetector, VADSegmenter
@@ -81,6 +82,9 @@ def create_app(
     detector: SpeechDetector | None = None,
     segmenter_config: SegmenterConfig | None = None,
     quota_warning_ratio: float | None = None,  # 未指定時はQUOTA_WARNING_RATIO(default 0.8)
+    extractor: "EntityExtractor | None" = None,  # スライス④: エンティティ抽出(テスト注入用)
+    info_provider: "EntityInfoProvider | None" = None,  # スライス④: 情報取得(テスト注入用)
+    entity_buffer_seconds: float | None = None,  # 未指定時はENTITY_BUFFER_SECONDS(default 30)
 ) -> FastAPI:
     """アプリを生成する。テストはFake実装を注入し、本番は省略時デフォルトを使う。"""
     # 設定検証は起動時に実施(フェイルファスト)。実体化はstart受信時まで遅延

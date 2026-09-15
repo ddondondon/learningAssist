@@ -99,7 +99,7 @@ def test_transcript_rejects_bad_state() -> None:
 
 
 def test_error_event_valid_codes() -> None:
-    for code in ("asr_failed", "translate_failed", "quota_warning", "busy"):
+    for code in ("asr_failed", "translate_failed", "quota_warning", "busy", "entity_failed"):
         ev = ErrorEvent(code=code, message="m", recoverable=True)
         assert ev.code == code
 
@@ -113,12 +113,56 @@ def test_entity_event_valid() -> None:
     ev = EntityEvent(
         id="ent-7",
         name="Jerome Powell",
+        name_ja="ジェローム・パウエル",
         kind="person",
         summary_ja="FRB議長。",
-        sources=[{"title": "Wikipedia", "url": "https://example.com"}],
+        thumbnail_url="https://upload.wikimedia.org/powell.jpg",
+        source={"title": "Wikipedia", "url": "https://ja.wikipedia.org/wiki/x"},
         first_mentioned_at=130.2,
     )
-    assert ev.sources[0].url == "https://example.com"
+    assert ev.source is not None and ev.source.url == "https://ja.wikipedia.org/wiki/x"
+
+
+def test_entity_event_no_info_card_allows_nulls() -> None:
+    # 「情報なし」カード: summary_ja / thumbnail_url / source が全てnull
+    ev = EntityEvent(
+        id="ent-1",
+        name="Obscure Person",
+        name_ja="Obscure Person",
+        kind="person",
+        summary_ja=None,
+        thumbnail_url=None,
+        source=None,
+        first_mentioned_at=0.0,
+    )
+    assert ev.summary_ja is None and ev.source is None
+
+
+def test_entity_event_requires_name_ja() -> None:
+    with pytest.raises(ValidationError):
+        EntityEvent(
+            id="ent-1",
+            name="X",
+            kind="person",
+            summary_ja=None,
+            thumbnail_url=None,
+            source=None,
+            first_mentioned_at=0.0,
+        )
+
+
+def test_entity_event_rejects_unknown_kind() -> None:
+    with pytest.raises(ValidationError):
+        EntityEvent(
+            id="ent-1",
+            name="Tokyo",
+            name_ja="東京",
+            kind="place",  # person / org / topic 以外は不可(④で確定)
+            summary_ja=None,
+            thumbnail_url=None,
+            source=None,
+            first_mentioned_at=0.0,
+        )
 
 
 def test_entity_event_rejects_bad_id() -> None:
@@ -126,8 +170,10 @@ def test_entity_event_rejects_bad_id() -> None:
         EntityEvent(
             id="entity-7",
             name="X",
+            name_ja="X",
             kind="person",
-            summary_ja="",
-            sources=[],
+            summary_ja=None,
+            thumbnail_url=None,
+            source=None,
             first_mentioned_at=0.0,
         )

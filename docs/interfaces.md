@@ -133,6 +133,12 @@ class Translator(Protocol):
 |---|---|---|---|
 | ASREngine | `MlxWhisperASR`(model名を設定値化: small/base) | `FakeASR`(固定文字列や指定シナリオを返す) | `FasterWhisperASR`(CUDA)、ストリーミングASR |
 | Translator | `DeepLTranslator` | `FakeTranslator`(例: `"[JA]" + text`) | LLM翻訳 |
+| EntityExtractor(④) | `ClaudeExtractor`(Anthropic API、モデルは `ANTHROPIC_MODEL`) | `FakeExtractor`(固定シナリオ。既定は空=カードなし) | — |
+| EntityInfoProvider(④) | `WikipediaProvider`(日本語版summary API) | `FakeInfoProvider` | 検索API(Tavily等) |
+
+**WikipediaProviderの検索順(④)**: `name_ja` で検索し(リダイレクト追従)、404なら**原語 `name` で1回だけ再検索**する(表記ゆれ対策。フォールバックで解決した場合はログに記録し、name_ja品質の実態把握に使う)。それでも404なら「情報なし」としてカード自体は発行する。
+
+**エンティティ重複排除(④)**: 既出判定の正規化キーは**原語 `name`**(小文字化・空白正規化等)。`name_ja` は表記ゆれするため主キーにしない。LLMプロンプトへの既出リスト提示も原語ベースで行う。
 
 ## 3. セグメント状態遷移表
 

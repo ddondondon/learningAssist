@@ -68,13 +68,86 @@ describe("parseServerEvent", () => {
         type: "entity",
         id: "ent-1",
         name: "Jerome Powell",
+        name_ja: "ジェローム・パウエル",
         kind: "person",
         summary_ja: "FRB議長。",
-        sources: [{ title: "Wikipedia", url: "https://example.com" }],
+        thumbnail_url: "https://upload.wikimedia.org/powell.jpg",
+        source: { title: "Wikipedia", url: "https://ja.wikipedia.org/wiki/x" },
         first_mentioned_at: 130.2,
       }),
     );
     expect(ev?.type).toBe("entity");
+    if (ev?.type === "entity") {
+      expect(ev.name_ja).toBe("ジェローム・パウエル");
+    }
+  });
+
+  it("情報なしカードのentityイベント(null群)をパースできる", () => {
+    const ev = parseServerEvent(
+      JSON.stringify({
+        type: "entity",
+        id: "ent-2",
+        name: "Obscure Person",
+        name_ja: "Obscure Person",
+        kind: "person",
+        summary_ja: null,
+        thumbnail_url: null,
+        source: null,
+        first_mentioned_at: 5.0,
+      }),
+    );
+    expect(ev?.type).toBe("entity");
+    if (ev?.type === "entity") {
+      expect(ev.summary_ja).toBeNull();
+      expect(ev.source).toBeNull();
+    }
+  });
+
+  it("name_ja欠落のentityイベントは null", () => {
+    expect(
+      parseServerEvent(
+        JSON.stringify({
+          type: "entity",
+          id: "ent-1",
+          name: "X",
+          kind: "person",
+          summary_ja: null,
+          thumbnail_url: null,
+          source: null,
+          first_mentioned_at: 0,
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("不明なkindのentityイベントは null", () => {
+    expect(
+      parseServerEvent(
+        JSON.stringify({
+          type: "entity",
+          id: "ent-1",
+          name: "Tokyo",
+          name_ja: "東京",
+          kind: "place",
+          summary_ja: null,
+          thumbnail_url: null,
+          source: null,
+          first_mentioned_at: 0,
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("entity_failedのerrorイベントをパースできる", () => {
+    const ev = parseServerEvent(
+      JSON.stringify({
+        type: "error",
+        code: "entity_failed",
+        message: "extraction failed",
+        recoverable: true,
+      }),
+    );
+    expect(ev?.type).toBe("error");
   });
 
   it("不正なJSONは null", () => {
