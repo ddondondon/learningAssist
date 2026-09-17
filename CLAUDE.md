@@ -26,6 +26,7 @@
 - バックエンド: FastAPI (Python 3.11+)
 - ASR: mlx-whisper (`small` モデル) — M1 Mac / Metal GPU 前提
 - 翻訳: DeepL API(無料枠。現行プラン: API Developer、総量100万文字・月次リセットなし)
+- エンティティ抽出: Anthropic API(`claude-haiku-4-5`)+ Wikipedia日本語版 summary API
 - 通信: WebSocket(音声はバイナリ、イベントはJSON)
 - テスト: pytest(バックエンド)、フロントは純粋関数のみユニットテスト
 
@@ -53,7 +54,8 @@ learningAssist/
 │   │   ├── ws/            # WebSocketエンドポイント
 │   │   ├── pipeline/      # バッファ・VAD・セグメント管理
 │   │   ├── asr/           # ASREngine抽象IF + mlx-whisper実装 + Fake
-│   │   └── translate/     # Translator抽象IF + DeepL実装 + Fake
+│   │   ├── translate/     # Translator抽象IF + DeepL実装 + Fake
+│   │   └── entity/        # EntityExtractor/EntityInfoProvider抽象IF + Claude/Wikipedia実装 + Fake
 │   └── tests/
 └── frontend/
     ├── app/               # Next.js App Router
